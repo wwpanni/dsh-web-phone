@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
+import { DSH_SETTINGS_BRIDGE } from '@/src/dshSettingsBridge';
 import {
   loadAddresses,
   loadSelectedId,
@@ -22,6 +23,7 @@ import {
   saveSelectedId,
   type WebAddress,
 } from '@/src/storage';
+import { runUpdateFlow } from '@/src/updateFlow';
 
 const EMPTY_NAV: WebViewNavigation = {
   canGoBack: false,
@@ -236,6 +238,15 @@ export default function HomeScreen() {
           }}
           onNavigationStateChange={setNav}
           onShouldStartLoadWithRequest={handleShouldStart}
+          injectedJavaScript={DSH_SETTINGS_BRIDGE}
+          onMessage={(event) => {
+            try {
+              const data = JSON.parse(event.nativeEvent.data) as { type?: string };
+              if (data.type === 'CHECK_APP_UPDATE') void runUpdateFlow();
+            } catch {
+              // 忽略其他网页发来的非预期消息
+            }
+          }}
           bounces={false}
           overScrollMode="never"
         />
