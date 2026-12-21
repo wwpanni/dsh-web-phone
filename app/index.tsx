@@ -1,20 +1,21 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   BackHandler,
   Linking,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
-import { DSH_SETTINGS_BRIDGE } from '@/src/dshSettingsBridge';
 import {
+  clearAll as clearAllAddresses,
   loadAddresses,
   loadSelectedId,
   makeId,
@@ -23,33 +24,35 @@ import {
   saveSelectedId,
   type WebAddress,
 } from '@/src/storage';
-import { runUpdateFlow } from '@/src/updateFlow';
+import { useTheme } from '@/src/theme';
+import { checkForUpdate } from '@/src/updater';
+import { useImePadding } from '@/src/useImePadding';
+import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
+import { BottomBar } from '@/src/ui/BottomBar';
+import { ConnectSheet } from '@/src/ui/ConnectSheet';
+import { SettingsSheet } from '@/src/ui/SettingsSheet';
+import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
-const EMPTY_NAV: WebViewNavigation = {
-  canGoBack: false,
-  canGoForward: false,
-  loading: false,
-  url: '',
-  title: '',
-  navigationType: 'other',
-  lockIdentifier: 0,
-};
+type SheetName = 'update' | 'settings' | 'connect' | 'add' | null;
 
 export default function HomeScreen() {
-  const router = useRouter();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { keyboardVisible, imePadding } = useImePadding();
   const webRef = useRef<WebView>(null);
+  const nameRef = useRef<TextInput>(null);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
   const [input, setInput] = useState('');
   const [name, setName] = useState('');
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [showChrome, setShowChrome] = useState(false);
-  const [nav, setNav] = useState<WebViewNavigation>(EMPTY_NAV);
+  const [sheet, setSheet] = useState<SheetName>(null);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [hasUpdate, setHasUpdate] = useState(false);
 
   useEffect(() => {
-    (async () => {
+    void (async () => {
       const list = await loadAddresses();
       const selectedId = await loadSelectedId();
       const found = list.find((item) => item.id === selectedId) ?? list[0] ?? null;
@@ -60,25 +63,47 @@ export default function HomeScreen() {
     })();
   }, []);
 
+  const currentUrl = current?.url ?? '';
+
+  useEffect(() => {
+    if (!ready || !currentUrl) return;
+    let active = true;
+    void (async () => {
+      try {
+        const update = await checkForUpdate();
+        if (active) setHasUpdate(!!update);
+      } catch {
+        // 静默失败，不打扰用户
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [ready, currentUrl]);
+
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (webRef.current && nav.canGoBack) {
+        if (sheet) {
+          setSheet(null);
+          return true;
+        }
+        if (webRef.current && canGoBack) {
           webRef.current.goBack();
           return true;
         }
         return false;
       });
       return () => subscription.remove();
-    }, [nav.canGoBack]),
+    }, [sheet, canGoBack]),
   );
 
   const persist = useCallback(async (list: WebAddress[], selected: WebAddress) => {
     setAddresses(list);
     setCurrent(selected);
     setInput(selected.url);
-    setNav({ ...EMPTY_NAV, url: selected.url, loading: true });
     setLoading(true);
+    setCanGoBack(false);
     await Promise.all([saveAddresses(list), saveSelectedId(selected.id)]);
   }, []);
 
@@ -103,31 +128,65 @@ export default function HomeScreen() {
     setName('');
   }, [input, name, persist]);
 
-  const go = useCallback(() => {
-    const url = normalizeUrl(input);
-    if (!url) {
-      Alert.alert('地址无效', '请输入完整网址，例如 https://deepseek.example.com');
-      return;
-    }
-    if (!current) {
-      void addFirst();
-      return;
-    }
-    if (url === current.url) {
-      webRef.current?.reload();
-      setLoading(true);
-      return;
-    }
-    let hostname = url;
-    try {
-      hostname = new URL(url).hostname;
-    } catch {
-      // Keep the raw URL as the name.
-    }
-    const updated: WebAddress = { ...current, url, name: current.name || hostname };
-    const list = addresses.map((item) => (item.id === updated.id ? updated : item));
-    void persist(list, updated);
-  }, [addFirst, addresses, current, input, persist]);
+  const selectAddress = useCallback(async (item: WebAddress) => {
+    setCurrent(item);
+    setInput(item.url);
+    setLoading(true);
+    setCanGoBack(false);
+    setSheet(null);
+    await saveSelectedId(item.id);
+  }, []);
+
+  const removeAddress = useCallback(
+    async (id: string) => {
+      const next = addresses.filter((item) => item.id !== id);
+      setAddresses(next);
+      await saveAddresses(next);
+      if (current?.id === id) {
+        const fallback = next[0] ?? null;
+        setCurrent(fallback);
+        setInput(fallback?.url ?? '');
+        setSheet(null);
+        if (fallback) await saveSelectedId(fallback.id);
+      }
+    },
+    [addresses, current],
+  );
+
+  const addAddress = useCallback(
+    async (url: string, addressName: string) => {
+      let hostname = url;
+      try {
+        hostname = new URL(url).hostname;
+      } catch {
+        // Keep the raw URL as the name.
+      }
+      const item: WebAddress = { id: makeId(), name: addressName || hostname, url };
+      await persist([...addresses, item], item);
+      setSheet(null);
+    },
+    [addresses, persist],
+  );
+
+  const confirmClear = useCallback(() => {
+    Alert.alert('清空地址本', '这会删除本机保存的所有 DSH 地址，确定继续吗？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '确定清空',
+        style: 'destructive',
+        onPress: () => {
+          void clearAllAddresses().then(() => {
+            setAddresses([]);
+            setCurrent(null);
+            setInput('');
+            setName('');
+            setSheet(null);
+            setCanGoBack(false);
+          });
+        },
+      },
+    ]);
+  }, []);
 
   const handleShouldStart = useCallback((request: WebViewNavigation) => {
     const url = request.url;
@@ -138,195 +197,174 @@ export default function HomeScreen() {
 
   if (!ready) {
     return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator />
-      </SafeAreaView>
+      <View style={[styles.center, { backgroundColor: colors.shell }]}>
+        <ActivityIndicator color={colors.accent} />
+      </View>
     );
   }
 
   if (!current) {
     return (
-      <SafeAreaView style={styles.setup}>
-        <Text style={styles.title}>DSH Web 手机版</Text>
-        <Text style={styles.subtitle}>输入你的 DSH Web 地址，像在电脑浏览器里一样使用。</Text>
-        <TextInput
-          style={styles.setupInput}
-          placeholder="https://your-dsh.example.com"
-          placeholderTextColor="#888"
-          value={input}
-          onChangeText={setInput}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-        />
-        <TextInput
-          style={styles.setupInput}
-          placeholder="名称（可选）"
-          placeholderTextColor="#888"
-          value={name}
-          onChangeText={setName}
-        />
-        <TouchableOpacity style={styles.primaryButton} onPress={addFirst}>
-          <Text style={styles.primaryButtonText}>保存并连接</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
+      <View style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}>
+        <View style={{ height: insets.top }} />
+        <ScrollView
+          contentContainerStyle={styles.setupContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={[styles.title, { color: colors.text }]}>DSH</Text>
+          <Text style={[styles.subtitle, { color: colors.muted }]}>
+            输入你的 DSH Web 地址，连接你的 DSH
+          </Text>
+          <TextInput
+            style={[
+              styles.setupInput,
+              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
+            ]}
+            placeholder="https://your-dsh.example.com"
+            placeholderTextColor={colors.muted}
+            value={input}
+            onChangeText={setInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoFocus
+            keyboardType="url"
+            returnKeyType="next"
+            onSubmitEditing={() => nameRef.current?.focus()}
+          />
+          <TextInput
+            ref={nameRef}
+            style={[
+              styles.setupInput,
+              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
+            ]}
+            placeholder="名称（可选）"
+            placeholderTextColor={colors.muted}
+            value={name}
+            onChangeText={setName}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            onSubmitEditing={() => void addFirst()}
+          />
+          <Pressable
+            onPress={() => void addFirst()}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              { backgroundColor: colors.accent2 },
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <Text style={[styles.primaryButtonText, { color: colors.onAccent }]}>保存并连接</Text>
+          </Pressable>
+          <Text style={[styles.setupHint, { color: colors.muted }]}>
+            支持局域网 http:// 与 Lucky 反向代理 https://
+          </Text>
+        </ScrollView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.root}>
-      {showChrome && (
-        <>
-          <View style={styles.addressBar}>
-            <TextInput
-              style={styles.addressInput}
-              value={input}
-              onChangeText={setInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              returnKeyType="go"
-              onSubmitEditing={go}
-            />
-            <TouchableOpacity style={styles.smallButton} onPress={go}>
-              <Text style={styles.smallButtonText}>前往</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.toolbar}>
-            <TouchableOpacity
-              style={styles.toolButton}
-              onPress={() => webRef.current?.goBack()}
-              disabled={!nav.canGoBack}
-            >
-              <Text style={[styles.toolText, !nav.canGoBack && styles.disabled]}>‹ 后退</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.toolButton}
-              onPress={() => webRef.current?.goForward()}
-              disabled={!nav.canGoForward}
-            >
-              <Text style={[styles.toolText, !nav.canGoForward && styles.disabled]}>前进 ›</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.toolButton} onPress={() => webRef.current?.reload()}>
-              <Text style={styles.toolText}>↻ 刷新</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.toolButton} onPress={() => router.push('/addresses')}>
-              <Text style={styles.toolText}>站点</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.toolButton} onPress={() => router.push('/settings')}>
-              <Text style={styles.toolText}>设置</Text>
-            </TouchableOpacity>
-          </View>
-        </>
-      )}
-
-      <View style={styles.webContainer}>
+    <View style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}>
+      <View style={{ height: insets.top }} />
+      <View style={[styles.webContainer, { backgroundColor: colors.web }]}>
         <WebView
           ref={webRef}
           source={{ uri: current.url }}
-          style={styles.webview}
+          style={[styles.webview, { backgroundColor: colors.web }]}
           javaScriptEnabled
           domStorageEnabled
           allowsFullscreenVideo
           allowsInlineMediaPlayback
           startInLoadingState
           onLoadStart={() => setLoading(true)}
-          onLoadEnd={() => {
-            setLoading(false);
-            setShowChrome(false);
-          }}
-          onNavigationStateChange={setNav}
+          onLoadEnd={() => setLoading(false)}
+          onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
           onShouldStartLoadWithRequest={handleShouldStart}
-          injectedJavaScript={DSH_SETTINGS_BRIDGE}
-          onMessage={(event) => {
-            try {
-              const data = JSON.parse(event.nativeEvent.data) as { type?: string };
-              if (data.type === 'CHECK_APP_UPDATE') void runUpdateFlow();
-            } catch {
-              // 忽略其他网页发来的非预期消息
-            }
-          }}
           bounces={false}
           overScrollMode="never"
         />
-        {loading && (
+        {loading ? (
           <View style={styles.loadingOverlay} pointerEvents="none">
-            <ActivityIndicator />
+            <ActivityIndicator color={colors.accent} />
           </View>
-        )}
+        ) : null}
       </View>
 
-      <TouchableOpacity
-        style={[styles.menuButton, { bottom: insets.bottom + 16 }]}
-        onPress={() => setShowChrome((value) => !value)}
-        accessibilityLabel={showChrome ? '收起浏览器工具栏' : '显示浏览器工具栏'}
-      >
-        <Text style={styles.menuButtonText}>{showChrome ? '×' : '⋯'}</Text>
-      </TouchableOpacity>
-    </SafeAreaView>
+      {!keyboardVisible ? (
+        <BottomBar
+          hasUpdate={hasUpdate}
+          onUpdate={() => setSheet('update')}
+          onSettings={() => setSheet('settings')}
+        />
+      ) : null}
+
+      {sheet === 'update' ? (
+        <UpdateSheet
+          onClose={() => setSheet(null)}
+          bottomInset={imePadding}
+          onHasUpdateChange={setHasUpdate}
+        />
+      ) : null}
+
+      {sheet === 'settings' ? (
+        <SettingsSheet
+          current={current}
+          onClose={() => setSheet(null)}
+          bottomInset={imePadding}
+          onOpenConnect={() => setSheet('connect')}
+          onClear={confirmClear}
+        />
+      ) : null}
+
+      {sheet === 'connect' ? (
+        <ConnectSheet
+          addresses={addresses}
+          currentId={current.id}
+          onClose={() => setSheet(null)}
+          bottomInset={imePadding}
+          onSelect={(item) => void selectAddress(item)}
+          onRemove={(id) => void removeAddress(id)}
+          onAdd={() => setSheet('add')}
+        />
+      ) : null}
+
+      {sheet === 'add' ? (
+        <AddAddressSheet
+          onClose={() => setSheet(null)}
+          bottomInset={imePadding}
+          onSave={(url, addressName) => void addAddress(url, addressName)}
+        />
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#fff' },
+  root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  setup: { flex: 1, padding: 24, justifyContent: 'center', backgroundColor: '#fff' },
-  title: { fontSize: 26, fontWeight: '700', marginBottom: 8 },
-  subtitle: { fontSize: 14, color: '#666', marginBottom: 24, lineHeight: 20 },
+  setupContent: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+  title: { fontSize: 30, fontWeight: '700', marginBottom: 8, textAlign: 'center' },
+  subtitle: { fontSize: 14, marginBottom: 24, lineHeight: 20, textAlign: 'center' },
   setupInput: {
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 15,
     marginBottom: 12,
   },
   primaryButton: {
-    backgroundColor: '#2563eb',
-    borderRadius: 10,
-    paddingVertical: 14,
+    borderRadius: 16,
+    paddingVertical: 16,
     alignItems: 'center',
     marginTop: 8,
   },
-  primaryButtonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  addressBar: { flexDirection: 'row', alignItems: 'center', padding: 8, gap: 8 },
-  addressInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 14,
-  },
-  smallButton: { backgroundColor: '#2563eb', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10 },
-  smallButtonText: { color: '#fff', fontSize: 14 },
-  toolbar: {
-    flexDirection: 'row',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: '#eee',
-    paddingVertical: 6,
-  },
-  toolButton: { flex: 1, alignItems: 'center', paddingVertical: 6 },
-  toolText: { fontSize: 13, color: '#2563eb' },
-  disabled: { color: '#bbb' },
+  primaryButtonText: { fontSize: 16, fontWeight: '700' },
+  setupHint: { fontSize: 12, textAlign: 'center', marginTop: 14 },
   webContainer: { flex: 1, position: 'relative' },
   webview: { flex: 1 },
-  menuButton: {
-    position: 'absolute',
-    right: 16,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(17, 24, 39, 0.72)',
-    zIndex: 10,
-  },
-  menuButtonText: { color: '#fff', fontSize: 24, lineHeight: 26, textAlign: 'center' },
   loadingOverlay: {
     position: 'absolute',
     top: 0,

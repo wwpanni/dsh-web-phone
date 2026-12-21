@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "DSH Web 手机版",
+    "name": "DSH",
     "slug": "dsh-web-phone",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -12,11 +12,12 @@
     },
     "android": {
       "package": "com.dshremotephone.app",
-      "versionCode": 103,
+      "versionCode": 104,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#1E3A8A"
-      }
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
       "bundler": "metro"
@@ -25,7 +26,9 @@
       "expo-router",
       "expo-secure-store",
       "expo-system-ui",
-      ["./plugins/withInstallPermission.js"]
+      [
+        "./plugins/withInstallPermission.js"
+      ]
     ]
   }
 }

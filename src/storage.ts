@@ -9,6 +9,9 @@ export type WebAddress = {
 
 const ADDRESSES_KEY = 'dsh_web_phone_addresses_v1';
 const SELECTED_KEY = 'dsh_web_phone_selected_v1';
+const THEME_KEY = 'dsh_web_phone_theme_v1';
+
+export type ThemeMode = 'system' | 'light' | 'dark';
 
 function webStorage(): Storage | undefined {
   return (globalThis as { localStorage?: Storage }).localStorage;
@@ -101,4 +104,14 @@ export async function saveSelectedId(id: string): Promise<void> {
 
 export async function clearAll(): Promise<void> {
   await Promise.all([removeItem(ADDRESSES_KEY), removeItem(SELECTED_KEY)]);
+}
+
+export async function loadThemeMode(): Promise<ThemeMode> {
+  const raw = await getItem(THEME_KEY);
+  if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
+  return 'system';
+}
+
+export async function saveThemeMode(mode: ThemeMode): Promise<void> {
+  await setItem(THEME_KEY, mode);
 }
