@@ -32,6 +32,7 @@ import { useTheme } from '@/src/theme';
 import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
 import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
+import { DRAWER_BRIDGE_SCRIPT } from '@/src/dshDrawerBridge';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
@@ -73,6 +74,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [canGoBack, setCanGoBack] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
 
@@ -122,6 +124,12 @@ export default function HomeScreen() {
           setSheet(parentSheet(sheet));
           return true;
         }
+        if (drawerOpen) {
+          webRef.current?.injectJavaScript(
+            'window.__dshCloseDrawer && window.__dshCloseDrawer(); true;',
+          );
+          return true;
+        }
         if (webRef.current && canGoBack) {
           webRef.current.goBack();
           return true;
@@ -137,7 +145,7 @@ export default function HomeScreen() {
         return true;
       });
       return () => subscription.remove();
-    }, [sheet, canGoBack]),
+    }, [sheet, canGoBack, drawerOpen]),
   );
 
   const persist = useCallback(async (list: WebAddress[], selected: WebAddress) => {
@@ -175,6 +183,7 @@ export default function HomeScreen() {
     setInput(item.url);
     setLoading(true);
     setCanGoBack(false);
+    setDrawerOpen(false);
     setSheet(null);
     await saveSelectedId(item.id);
   }, []);
@@ -224,6 +233,7 @@ export default function HomeScreen() {
             setName('');
             setSheet(null);
             setCanGoBack(false);
+            setDrawerOpen(false);
           });
         },
       },
@@ -244,6 +254,7 @@ export default function HomeScreen() {
         name?: string;
         mime?: string;
         data?: string;
+        open?: boolean;
       };
       if (payload.type === 'DSH_DOWNLOAD_BLOB' && payload.data) {
         void addBlobDownload(
@@ -251,6 +262,8 @@ export default function HomeScreen() {
           payload.mime || 'application/octet-stream',
           payload.data,
         );
+      } else if (payload.type === 'DSH_DRAWER_STATE') {
+        setDrawerOpen(payload.open === true);
       }
     } catch {
       // Ignore non-JSON messages from the page.
@@ -340,11 +353,14 @@ export default function HomeScreen() {
           allowsFullscreenVideo
           allowsInlineMediaPlayback
           startInLoadingState
-          onLoadStart={() => setLoading(true)}
+          onLoadStart={() => {
+            setLoading(true);
+            setDrawerOpen(false);
+          }}
           onLoadEnd={() => setLoading(false)}
           onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
           onShouldStartLoadWithRequest={handleShouldStart}
-          injectedJavaScript={DOWNLOAD_HOOK}
+          injectedJavaScript={`${DOWNLOAD_HOOK}\n;${DRAWER_BRIDGE_SCRIPT}`}
           onMessage={handleMessage}
           bounces={false}
           overScrollMode="never"
