@@ -30,14 +30,16 @@ import {
 import { useTheme } from '@/src/theme';
 import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
+import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
 import { DockSheet } from '@/src/ui/DockSheet';
+import { DownloadsSheet } from '@/src/ui/DownloadsSheet';
 import { SettingsSheet } from '@/src/ui/SettingsSheet';
 import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
-type SheetName = 'dock' | 'update' | 'settings' | 'connect' | 'add' | null;
+type SheetName = 'dock' | 'update' | 'settings' | 'connect' | 'add' | 'downloads' | null;
 
 export default function HomeScreen() {
   const { colors } = useTheme();
@@ -99,7 +101,7 @@ export default function HomeScreen() {
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         if (sheet) {
-          setSheet(null);
+          setSheet(sheet === 'update' || sheet === 'downloads' ? 'settings' : null);
           return true;
         }
         if (webRef.current && canGoBack) {
@@ -209,6 +211,26 @@ export default function HomeScreen() {
     return false;
   }, []);
 
+  const handleMessage = useCallback((event: { nativeEvent: { data: string } }) => {
+    try {
+      const payload = JSON.parse(event.nativeEvent.data) as {
+        type?: string;
+        name?: string;
+        mime?: string;
+        data?: string;
+      };
+      if (payload.type === 'DSH_DOWNLOAD_BLOB' && payload.data) {
+        void addBlobDownload(
+          payload.name || 'download',
+          payload.mime || 'application/octet-stream',
+          payload.data,
+        );
+      }
+    } catch {
+      // Ignore non-JSON messages from the page.
+    }
+  }, []);
+
   if (!ready) {
     return (
       <View style={[styles.center, { backgroundColor: colors.shell }]}>
@@ -296,6 +318,8 @@ export default function HomeScreen() {
           onLoadEnd={() => setLoading(false)}
           onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
           onShouldStartLoadWithRequest={handleShouldStart}
+          injectedJavaScript={DOWNLOAD_HOOK}
+          onMessage={handleMessage}
           bounces={false}
           overScrollMode="never"
         />
@@ -339,9 +363,14 @@ export default function HomeScreen() {
           bottomInset={imePadding}
           onOpenConnect={() => setSheet('connect')}
           onOpenUpdate={() => setSheet('update')}
+          onOpenDownloads={() => setSheet('downloads')}
           onClear={confirmClear}
           hasUpdate={hasUpdate}
         />
+      ) : null}
+
+      {sheet === 'downloads' ? (
+        <DownloadsSheet onClose={() => setSheet('settings')} bottomInset={imePadding} />
       ) : null}
 
       {sheet === 'connect' ? (

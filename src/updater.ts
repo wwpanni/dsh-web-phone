@@ -95,10 +95,10 @@ export async function checkForUpdate(): Promise<AppUpdate | null> {
   };
 }
 
-export async function downloadAndInstall(
+export async function downloadUpdate(
   update: AppUpdate,
   onProgress?: (percent: number) => void,
-): Promise<void> {
+): Promise<string> {
   if (Platform.OS !== 'android') {
     throw new Error('当前平台不支持安装 APK');
   }
@@ -122,8 +122,14 @@ export async function downloadAndInstall(
   if (!result) {
     throw new Error('下载已取消');
   }
+  return result.uri;
+}
 
-  const contentUri = await FileSystem.getContentUriAsync(result.uri);
+export async function installApk(localUri: string): Promise<void> {
+  if (Platform.OS !== 'android') {
+    throw new Error('当前平台不支持安装 APK');
+  }
+  const contentUri = await FileSystem.getContentUriAsync(localUri);
   await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
     data: contentUri,
     type: 'application/vnd.android.package-archive',

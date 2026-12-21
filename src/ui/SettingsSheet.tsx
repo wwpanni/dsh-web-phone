@@ -12,6 +12,7 @@ type SettingsSheetProps = {
   current: WebAddress | null;
   onOpenConnect: () => void;
   onOpenUpdate: () => void;
+  onOpenDownloads: () => void;
   onClear: () => void;
   hasUpdate: boolean;
 };
@@ -28,6 +29,7 @@ export function SettingsSheet({
   current,
   onOpenConnect,
   onOpenUpdate,
+  onOpenDownloads,
   onClear,
   hasUpdate,
 }: SettingsSheetProps) {
@@ -85,6 +87,27 @@ export function SettingsSheet({
           </Text>
         </View>
         {hasUpdate ? <View style={[styles.dot, { backgroundColor: colors.danger }]} /> : null}
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+
+      <Text style={[styles.sectionLabel, { color: colors.muted }]}>下载</Text>
+      <Pressable
+        onPress={onOpenDownloads}
+        style={({ pressed }) => [
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
+          <Ionicons name="folder-open-outline" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>下载记录</Text>
+          <Text style={[styles.cardSub, { color: colors.muted }]}>
+            查看在 DSH 网页中下载的文件
+          </Text>
+        </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
       </Pressable>
 

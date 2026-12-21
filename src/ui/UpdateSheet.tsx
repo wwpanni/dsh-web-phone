@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet } from '@/src/ui/Sheet';
 import { useTheme } from '@/src/theme';
 import {
   checkForUpdate,
   currentBuild,
   currentVersion,
-  downloadAndInstall,
+  downloadUpdate,
   formatBytes,
+  installApk,
   type AppUpdate,
 } from '@/src/updater';
 
@@ -25,6 +26,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [downloadedUri, setDownloadedUri] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
 
   const runCheck = useCallback(async () => {
@@ -34,6 +36,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     try {
       const result = await checkForUpdate();
       setUpdate(result);
+      if (!result || result.tag !== update?.tag) setDownloadedUri(null);
       setChecked(true);
       onHasUpdateChange?.(!!result);
     } catch (err) {
@@ -41,7 +44,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     } finally {
       setChecking(false);
     }
-  }, [checking, onHasUpdateChange]);
+  }, [checking, onHasUpdateChange, update]);
 
   useEffect(() => {
     void runCheck();
@@ -49,21 +52,47 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const doInstall = useCallback(async (uri: string) => {
+    setInstallError(null);
+    try {
+      await installApk(uri);
+    } catch (err) {
+      setInstallError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const install = useCallback(async () => {
     if (!update || downloading) return;
+    if (downloadedUri) {
+      const confirmed = await new Promise<boolean>((resolve) => {
+        Alert.alert('下载完成', `${update.tag} 已下载完成，是否立即更新？`, [
+          { text: '取消', style: 'cancel', onPress: () => resolve(false) },
+          { text: '立即更新', onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) });
+      });
+      if (confirmed) await doInstall(downloadedUri);
+      return;
+    }
     setDownloading(true);
     setProgress(0);
     setInstallError(null);
     try {
-      await downloadAndInstall(update, (percent) => setProgress(percent));
-      setUpdate(null);
-      onHasUpdateChange?.(false);
+      const uri = await downloadUpdate(update, (percent) => setProgress(percent));
+      setDownloadedUri(uri);
+      setProgress(1);
+      const confirmed = await new Promise<boolean>((resolve) => {
+        Alert.alert('下载完成', `${update.tag} 已下载完成，是否立即更新？`, [
+          { text: '取消', style: 'cancel', onPress: () => resolve(false) },
+          { text: '立即更新', onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) });
+      });
+      if (confirmed) await doInstall(uri);
     } catch (err) {
       setInstallError(err instanceof Error ? err.message : String(err));
     } finally {
       setDownloading(false);
     }
-  }, [downloading, onHasUpdateChange, update]);
+  }, [doInstall, downloadedUri, downloading, update]);
 
   const pillText = checking
     ? '检查中'
@@ -175,7 +204,11 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
               ]}
             >
               <Text style={[styles.installText, { color: colors.onAccent }]}>
-                {downloading ? `下载并安装 ${Math.round(progress * 100)}%` : '下载并安装'}
+                {downloading
+                  ? `下载中 ${Math.round(progress * 100)}%`
+                  : downloadedUri
+                    ? '下载完成 · 立即安装'
+                    : '下载更新'}
               </Text>
             </Pressable>
             <Pressable
@@ -189,7 +222,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
               <Text style={[styles.pageText, { color: colors.text }]}>发布页</Text>
             </Pressable>
           </View>
-          {downloading ? (
+          {downloading || downloadedUri ? (
             <View style={[styles.progressTrack, { backgroundColor: colors.surface2 }]}>
               <View
                 style={[
@@ -206,7 +239,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       ) : null}
 
       <Text style={[styles.footnote, { color: colors.muted }]}>
-        从 GitHub Releases 获取新版本，下载 APK 后直接安装；更新不会清除已保存的地址。
+        从 GitHub Releases 获取新版本，下载 APK 完成后会询问是否立即更新；更新不会清除已保存的地址。
       </Text>
     </Sheet>
   );
