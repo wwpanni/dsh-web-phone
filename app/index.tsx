@@ -34,7 +34,7 @@ import { useTheme } from '@/src/theme';
 import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
 import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
-import { DRAWER_BRIDGE_SCRIPT } from '@/src/dshDrawerBridge';
+import { NAV_BRIDGE_SCRIPT } from '@/src/dshNavBridge';
 import { DESKTOP_UA, DESKTOP_VIEWPORT_SCRIPT } from '@/src/desktopMode';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
@@ -78,7 +78,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [canGoBack, setCanGoBack] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [canDshBack, setCanDshBack] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
   const [desktopMode, setDesktopMode] = useState(false);
@@ -113,7 +113,7 @@ export default function HomeScreen() {
       return next;
     });
     setCanGoBack(false);
-    setDrawerOpen(false);
+    setCanDshBack(false);
     setSheet(null);
   }, []);
 
@@ -142,9 +142,9 @@ export default function HomeScreen() {
           setSheet(parentSheet(sheet));
           return true;
         }
-        if (drawerOpen) {
+        if (canDshBack) {
           webRef.current?.injectJavaScript(
-            'window.__dshCloseDrawer && window.__dshCloseDrawer(); true;',
+            'window.__dshGoBack && window.__dshGoBack(); true;',
           );
           return true;
         }
@@ -163,7 +163,7 @@ export default function HomeScreen() {
         return true;
       });
       return () => subscription.remove();
-    }, [sheet, canGoBack, drawerOpen]),
+    }, [sheet, canGoBack, canDshBack]),
   );
 
   const persist = useCallback(async (list: WebAddress[], selected: WebAddress) => {
@@ -201,7 +201,7 @@ export default function HomeScreen() {
     setInput(item.url);
     setLoading(true);
     setCanGoBack(false);
-    setDrawerOpen(false);
+    setCanDshBack(false);
     setSheet(null);
     await saveSelectedId(item.id);
   }, []);
@@ -251,7 +251,7 @@ export default function HomeScreen() {
             setName('');
             setSheet(null);
             setCanGoBack(false);
-            setDrawerOpen(false);
+            setCanDshBack(false);
           });
         },
       },
@@ -273,6 +273,7 @@ export default function HomeScreen() {
         mime?: string;
         data?: string;
         open?: boolean;
+        canBack?: boolean;
       };
       if (payload.type === 'DSH_DOWNLOAD_BLOB' && payload.data) {
         void addBlobDownload(
@@ -280,8 +281,8 @@ export default function HomeScreen() {
           payload.mime || 'application/octet-stream',
           payload.data,
         );
-      } else if (payload.type === 'DSH_DRAWER_STATE') {
-        setDrawerOpen(payload.open === true);
+      } else if (payload.type === 'DSH_NAV_STATE') {
+        setCanDshBack(payload.canBack === true);
       }
     } catch {
       // Ignore non-JSON messages from the page.
@@ -376,12 +377,12 @@ export default function HomeScreen() {
           startInLoadingState
           onLoadStart={() => {
             setLoading(true);
-            setDrawerOpen(false);
+            setCanDshBack(false);
           }}
           onLoadEnd={() => setLoading(false)}
           onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
           onShouldStartLoadWithRequest={handleShouldStart}
-          injectedJavaScript={`${DOWNLOAD_HOOK}\n;${DRAWER_BRIDGE_SCRIPT}`}
+          injectedJavaScript={`${DOWNLOAD_HOOK}\n;${NAV_BRIDGE_SCRIPT}`}
           onMessage={handleMessage}
           bounces={false}
           overScrollMode="never"
