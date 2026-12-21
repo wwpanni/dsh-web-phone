@@ -10,6 +10,12 @@ export type WebAddress = {
 const ADDRESSES_KEY = 'dsh_web_phone_addresses_v1';
 const SELECTED_KEY = 'dsh_web_phone_selected_v1';
 const THEME_KEY = 'dsh_web_phone_theme_v1';
+const DOCK_HEIGHT_KEY = 'dsh_web_phone_dock_height_v1';
+
+export const DOCK_MIN = 40;
+export const DOCK_MAX = 72;
+export const DOCK_DEFAULT = 46;
+export const DOCK_STEP = 2;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -114,4 +120,15 @@ export async function loadThemeMode(): Promise<ThemeMode> {
 
 export async function saveThemeMode(mode: ThemeMode): Promise<void> {
   await setItem(THEME_KEY, mode);
+}
+
+export async function loadDockHeight(): Promise<number> {
+  const raw = await getItem(DOCK_HEIGHT_KEY);
+  const value = raw ? Number(raw) : NaN;
+  if (!Number.isFinite(value)) return DOCK_DEFAULT;
+  return Math.min(DOCK_MAX, Math.max(DOCK_MIN, Math.round(value)));
+}
+
+export async function saveDockHeight(height: number): Promise<void> {
+  await setItem(DOCK_HEIGHT_KEY, String(height));
 }

@@ -16,11 +16,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import {
   clearAll as clearAllAddresses,
+  DOCK_DEFAULT,
   loadAddresses,
+  loadDockHeight,
   loadSelectedId,
   makeId,
   normalizeUrl,
   saveAddresses,
+  saveDockHeight,
   saveSelectedId,
   type WebAddress,
 } from '@/src/storage';
@@ -30,10 +33,11 @@ import { useImePadding } from '@/src/useImePadding';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
+import { DockSheet } from '@/src/ui/DockSheet';
 import { SettingsSheet } from '@/src/ui/SettingsSheet';
 import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
-type SheetName = 'update' | 'settings' | 'connect' | 'add' | null;
+type SheetName = 'dock' | 'update' | 'settings' | 'connect' | 'add' | null;
 
 export default function HomeScreen() {
   const { colors } = useTheme();
@@ -50,17 +54,27 @@ export default function HomeScreen() {
   const [sheet, setSheet] = useState<SheetName>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
+  const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
 
   useEffect(() => {
     void (async () => {
-      const list = await loadAddresses();
-      const selectedId = await loadSelectedId();
+      const [list, selectedId, savedDock] = await Promise.all([
+        loadAddresses(),
+        loadSelectedId(),
+        loadDockHeight(),
+      ]);
       const found = list.find((item) => item.id === selectedId) ?? list[0] ?? null;
       setAddresses(list);
       setCurrent(found);
       setInput(found?.url ?? '');
+      setDockHeight(savedDock);
       setReady(true);
     })();
+  }, []);
+
+  const changeDockHeight = useCallback((height: number) => {
+    setDockHeight(height);
+    void saveDockHeight(height);
   }, []);
 
   const currentUrl = current?.url ?? '';
@@ -295,14 +309,24 @@ export default function HomeScreen() {
       {!keyboardVisible ? (
         <BottomBar
           hasUpdate={hasUpdate}
-          onUpdate={() => setSheet('update')}
+          height={dockHeight}
+          onAdjust={() => setSheet('dock')}
           onSettings={() => setSheet('settings')}
+        />
+      ) : null}
+
+      {sheet === 'dock' ? (
+        <DockSheet
+          height={dockHeight}
+          onChange={changeDockHeight}
+          onClose={() => setSheet(null)}
+          bottomInset={imePadding}
         />
       ) : null}
 
       {sheet === 'update' ? (
         <UpdateSheet
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet('settings')}
           bottomInset={imePadding}
           onHasUpdateChange={setHasUpdate}
         />
@@ -314,7 +338,9 @@ export default function HomeScreen() {
           onClose={() => setSheet(null)}
           bottomInset={imePadding}
           onOpenConnect={() => setSheet('connect')}
+          onOpenUpdate={() => setSheet('update')}
           onClear={confirmClear}
+          hasUpdate={hasUpdate}
         />
       ) : null}
 
