@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  ToastAndroid,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,12 +43,28 @@ import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
 type SheetName = 'dock' | 'menu' | 'update' | 'settings' | 'connect' | 'add' | 'downloads' | null;
 
+function parentSheet(current: Exclude<SheetName, null>): SheetName {
+  switch (current) {
+    case 'settings':
+    case 'update':
+      return 'menu';
+    case 'connect':
+    case 'downloads':
+      return 'settings';
+    case 'add':
+      return 'connect';
+    default:
+      return null;
+  }
+}
+
 export default function HomeScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { keyboardVisible, imePadding } = useImePadding();
   const webRef = useRef<WebView>(null);
   const nameRef = useRef<TextInput>(null);
+  const lastBackRef = useRef(0);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
   const [input, setInput] = useState('');
@@ -102,14 +119,22 @@ export default function HomeScreen() {
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         if (sheet) {
-          setSheet(sheet === 'update' ? 'menu' : sheet === 'downloads' ? 'settings' : null);
+          setSheet(parentSheet(sheet));
           return true;
         }
         if (webRef.current && canGoBack) {
           webRef.current.goBack();
           return true;
         }
-        return false;
+        const now = Date.now();
+        if (now - lastBackRef.current < 2000) {
+          lastBackRef.current = 0;
+          BackHandler.exitApp();
+          return true;
+        }
+        lastBackRef.current = now;
+        ToastAndroid.show('再按一次退出应用', ToastAndroid.SHORT);
+        return true;
       });
       return () => subscription.remove();
     }, [sheet, canGoBack]),
@@ -370,7 +395,7 @@ export default function HomeScreen() {
       {sheet === 'settings' ? (
         <SettingsSheet
           current={current}
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet('menu')}
           bottomInset={imePadding}
           onOpenConnect={() => setSheet('connect')}
           onOpenDownloads={() => setSheet('downloads')}
@@ -386,7 +411,7 @@ export default function HomeScreen() {
         <ConnectSheet
           addresses={addresses}
           currentId={current.id}
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet('settings')}
           bottomInset={imePadding}
           onSelect={(item) => void selectAddress(item)}
           onRemove={(id) => void removeAddress(id)}
@@ -396,7 +421,7 @@ export default function HomeScreen() {
 
       {sheet === 'add' ? (
         <AddAddressSheet
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet('connect')}
           bottomInset={imePadding}
           onSave={(url, addressName) => void addAddress(url, addressName)}
         />
