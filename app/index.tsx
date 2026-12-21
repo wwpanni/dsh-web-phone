@@ -19,11 +19,13 @@ import {
   clearAll as clearAllAddresses,
   DOCK_DEFAULT,
   loadAddresses,
+  loadDesktopMode,
   loadDockHeight,
   loadSelectedId,
   makeId,
   normalizeUrl,
   saveAddresses,
+  saveDesktopMode,
   saveDockHeight,
   saveSelectedId,
   type WebAddress,
@@ -33,6 +35,7 @@ import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
 import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
 import { DRAWER_BRIDGE_SCRIPT } from '@/src/dshDrawerBridge';
+import { DESKTOP_UA, DESKTOP_VIEWPORT_SCRIPT } from '@/src/desktopMode';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
@@ -50,8 +53,9 @@ function parentSheet(current: Exclude<SheetName, null>): SheetName {
     case 'update':
       return 'menu';
     case 'connect':
-    case 'downloads':
       return 'settings';
+    case 'downloads':
+      return 'menu';
     case 'add':
       return 'connect';
     default:
@@ -77,19 +81,22 @@ export default function HomeScreen() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
+  const [desktopMode, setDesktopMode] = useState(false);
 
   useEffect(() => {
     void (async () => {
-      const [list, selectedId, savedDock] = await Promise.all([
+      const [list, selectedId, savedDock, savedDesktop] = await Promise.all([
         loadAddresses(),
         loadSelectedId(),
         loadDockHeight(),
+        loadDesktopMode(),
       ]);
       const found = list.find((item) => item.id === selectedId) ?? list[0] ?? null;
       setAddresses(list);
       setCurrent(found);
       setInput(found?.url ?? '');
       setDockHeight(savedDock);
+      setDesktopMode(savedDesktop);
       setReady(true);
     })();
   }, []);
@@ -97,6 +104,17 @@ export default function HomeScreen() {
   const changeDockHeight = useCallback((height: number) => {
     setDockHeight(height);
     void saveDockHeight(height);
+  }, []);
+
+  const toggleDesktopMode = useCallback(() => {
+    setDesktopMode((previous) => {
+      const next = !previous;
+      void saveDesktopMode(next);
+      return next;
+    });
+    setCanGoBack(false);
+    setDrawerOpen(false);
+    setSheet(null);
   }, []);
 
   const currentUrl = current?.url ?? '';
@@ -345,8 +363,11 @@ export default function HomeScreen() {
       <View style={{ height: insets.top }} />
       <View style={[styles.webContainer, { backgroundColor: colors.web }]}>
         <WebView
+          key={`${current.id}|${current.url}|${desktopMode ? 'desktop' : 'mobile'}`}
           ref={webRef}
           source={{ uri: current.url }}
+          userAgent={desktopMode ? DESKTOP_UA : undefined}
+          injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
           style={[styles.webview, { backgroundColor: colors.web }]}
           javaScriptEnabled
           domStorageEnabled
@@ -388,6 +409,9 @@ export default function HomeScreen() {
           bottomInset={imePadding}
           onOpenSettings={() => setSheet('settings')}
           onOpenUpdate={() => setSheet('update')}
+          onOpenDownloads={() => setSheet('downloads')}
+          desktopMode={desktopMode}
+          onToggleDesktop={toggleDesktopMode}
         />
       ) : null}
 
@@ -414,13 +438,12 @@ export default function HomeScreen() {
           onClose={() => setSheet('menu')}
           bottomInset={imePadding}
           onOpenConnect={() => setSheet('connect')}
-          onOpenDownloads={() => setSheet('downloads')}
           onClear={confirmClear}
         />
       ) : null}
 
       {sheet === 'downloads' ? (
-        <DownloadsSheet onClose={() => setSheet('settings')} bottomInset={imePadding} />
+        <DownloadsSheet onClose={() => setSheet('menu')} bottomInset={imePadding} />
       ) : null}
 
       {sheet === 'connect' ? (

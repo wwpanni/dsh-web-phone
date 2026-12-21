@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { currentBuild, currentVersion } from '@/src/updater';
 import { useTheme } from '@/src/theme';
 import { Sheet } from '@/src/ui/Sheet';
@@ -8,16 +8,22 @@ type MenuSheetProps = {
   onClose: () => void;
   bottomInset?: number;
   hasUpdate: boolean;
+  desktopMode: boolean;
+  onToggleDesktop: () => void;
   onOpenSettings: () => void;
   onOpenUpdate: () => void;
+  onOpenDownloads: () => void;
 };
 
 export function MenuSheet({
   onClose,
   bottomInset,
   hasUpdate,
+  desktopMode,
+  onToggleDesktop,
   onOpenSettings,
   onOpenUpdate,
+  onOpenDownloads,
 }: MenuSheetProps) {
   const { colors } = useTheme();
 
@@ -37,7 +43,7 @@ export function MenuSheet({
         <View style={styles.cardText}>
           <Text style={[styles.cardTitle, { color: colors.text }]}>设置</Text>
           <Text style={[styles.cardSub, { color: colors.muted }]}>
-            外观、下载记录、DSH 连接、关于
+            外观、DSH 连接、关于
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
@@ -62,6 +68,52 @@ export function MenuSheet({
         </View>
         {hasUpdate ? <View style={[styles.dot, { backgroundColor: colors.danger }]} /> : null}
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+
+      <Pressable
+        onPress={onOpenDownloads}
+        style={({ pressed }) => [
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
+          <Ionicons name="folder-open-outline" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>下载记录</Text>
+          <Text style={[styles.cardSub, { color: colors.muted }]}>
+            查看在 DSH 网页中下载的文件
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+
+      <Pressable
+        onPress={onToggleDesktop}
+        style={({ pressed }) => [
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
+          <Ionicons name="desktop-outline" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>访问电脑版</Text>
+          <Text style={[styles.cardSub, { color: desktopMode ? colors.accent : colors.muted }]}>
+            {desktopMode ? '已开启 · 桌面版网页布局' : '开启后使用电脑版网页布局'}
+          </Text>
+        </View>
+        <View pointerEvents="none">
+          <Switch
+            value={desktopMode}
+            trackColor={{ false: colors.border, true: colors.accent }}
+            thumbColor="#ffffff"
+          />
+        </View>
       </Pressable>
 
       <Text style={[styles.footnote, { color: colors.muted }]}>

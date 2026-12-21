@@ -11,6 +11,7 @@ const ADDRESSES_KEY = 'dsh_web_phone_addresses_v1';
 const SELECTED_KEY = 'dsh_web_phone_selected_v1';
 const THEME_KEY = 'dsh_web_phone_theme_v1';
 const DOCK_HEIGHT_KEY = 'dsh_web_phone_dock_height_v1';
+const DESKTOP_MODE_KEY = 'dsh_web_phone_desktop_mode_v1';
 
 export const DOCK_MIN = 40;
 export const DOCK_MAX = 72;
@@ -131,4 +132,13 @@ export async function loadDockHeight(): Promise<number> {
 
 export async function saveDockHeight(height: number): Promise<void> {
   await setItem(DOCK_HEIGHT_KEY, String(height));
+}
+
+export async function loadDesktopMode(): Promise<boolean> {
+  const raw = await getItem(DESKTOP_MODE_KEY);
+  return raw === '1';
+}
+
+export async function saveDesktopMode(enabled: boolean): Promise<void> {
+  await setItem(DESKTOP_MODE_KEY, enabled ? '1' : '0');
 }
