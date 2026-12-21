@@ -5,13 +5,13 @@ import {
   Alert,
   BackHandler,
   Linking,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import {
   loadAddresses,
@@ -35,6 +35,7 @@ const EMPTY_NAV: WebViewNavigation = {
 
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const webRef = useRef<WebView>(null);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
@@ -42,6 +43,7 @@ export default function HomeScreen() {
   const [name, setName] = useState('');
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showChrome, setShowChrome] = useState(false);
   const [nav, setNav] = useState<WebViewNavigation>(EMPTY_NAV);
 
   useEffect(() => {
@@ -171,47 +173,51 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <View style={styles.addressBar}>
-        <TextInput
-          style={styles.addressInput}
-          value={input}
-          onChangeText={setInput}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          returnKeyType="go"
-          onSubmitEditing={go}
-        />
-        <TouchableOpacity style={styles.smallButton} onPress={go}>
-          <Text style={styles.smallButtonText}>前往</Text>
-        </TouchableOpacity>
-      </View>
+      {showChrome && (
+        <>
+          <View style={styles.addressBar}>
+            <TextInput
+              style={styles.addressInput}
+              value={input}
+              onChangeText={setInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="go"
+              onSubmitEditing={go}
+            />
+            <TouchableOpacity style={styles.smallButton} onPress={go}>
+              <Text style={styles.smallButtonText}>前往</Text>
+            </TouchableOpacity>
+          </View>
 
-      <View style={styles.toolbar}>
-        <TouchableOpacity
-          style={styles.toolButton}
-          onPress={() => webRef.current?.goBack()}
-          disabled={!nav.canGoBack}
-        >
-          <Text style={[styles.toolText, !nav.canGoBack && styles.disabled]}>‹ 后退</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.toolButton}
-          onPress={() => webRef.current?.goForward()}
-          disabled={!nav.canGoForward}
-        >
-          <Text style={[styles.toolText, !nav.canGoForward && styles.disabled]}>前进 ›</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.toolButton} onPress={() => webRef.current?.reload()}>
-          <Text style={styles.toolText}>↻ 刷新</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.toolButton} onPress={() => router.push('/addresses')}>
-          <Text style={styles.toolText}>站点</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.toolButton} onPress={() => router.push('/settings')}>
-          <Text style={styles.toolText}>设置</Text>
-        </TouchableOpacity>
-      </View>
+          <View style={styles.toolbar}>
+            <TouchableOpacity
+              style={styles.toolButton}
+              onPress={() => webRef.current?.goBack()}
+              disabled={!nav.canGoBack}
+            >
+              <Text style={[styles.toolText, !nav.canGoBack && styles.disabled]}>‹ 后退</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.toolButton}
+              onPress={() => webRef.current?.goForward()}
+              disabled={!nav.canGoForward}
+            >
+              <Text style={[styles.toolText, !nav.canGoForward && styles.disabled]}>前进 ›</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolButton} onPress={() => webRef.current?.reload()}>
+              <Text style={styles.toolText}>↻ 刷新</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolButton} onPress={() => router.push('/addresses')}>
+              <Text style={styles.toolText}>站点</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolButton} onPress={() => router.push('/settings')}>
+              <Text style={styles.toolText}>设置</Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      )}
 
       <View style={styles.webContainer}>
         <WebView
@@ -224,9 +230,14 @@ export default function HomeScreen() {
           allowsInlineMediaPlayback
           startInLoadingState
           onLoadStart={() => setLoading(true)}
-          onLoadEnd={() => setLoading(false)}
+          onLoadEnd={() => {
+            setLoading(false);
+            setShowChrome(false);
+          }}
           onNavigationStateChange={setNav}
           onShouldStartLoadWithRequest={handleShouldStart}
+          bounces={false}
+          overScrollMode="never"
         />
         {loading && (
           <View style={styles.loadingOverlay} pointerEvents="none">
@@ -234,6 +245,14 @@ export default function HomeScreen() {
           </View>
         )}
       </View>
+
+      <TouchableOpacity
+        style={[styles.menuButton, { bottom: insets.bottom + 16 }]}
+        onPress={() => setShowChrome((value) => !value)}
+        accessibilityLabel={showChrome ? '收起浏览器工具栏' : '显示浏览器工具栏'}
+      >
+        <Text style={styles.menuButtonText}>{showChrome ? '×' : '⋯'}</Text>
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -285,6 +304,18 @@ const styles = StyleSheet.create({
   disabled: { color: '#bbb' },
   webContainer: { flex: 1, position: 'relative' },
   webview: { flex: 1 },
+  menuButton: {
+    position: 'absolute',
+    right: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(17, 24, 39, 0.72)',
+    zIndex: 10,
+  },
+  menuButtonText: { color: '#fff', fontSize: 24, lineHeight: 26, textAlign: 'center' },
   loadingOverlay: {
     position: 'absolute',
     top: 0,
