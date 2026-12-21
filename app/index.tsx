@@ -36,10 +36,11 @@ import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
 import { DockSheet } from '@/src/ui/DockSheet';
 import { DownloadsSheet } from '@/src/ui/DownloadsSheet';
+import { MenuSheet } from '@/src/ui/MenuSheet';
 import { SettingsSheet } from '@/src/ui/SettingsSheet';
 import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
-type SheetName = 'dock' | 'update' | 'settings' | 'connect' | 'add' | 'downloads' | null;
+type SheetName = 'dock' | 'menu' | 'update' | 'settings' | 'connect' | 'add' | 'downloads' | null;
 
 export default function HomeScreen() {
   const { colors } = useTheme();
@@ -101,7 +102,7 @@ export default function HomeScreen() {
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         if (sheet) {
-          setSheet(sheet === 'update' || sheet === 'downloads' ? 'settings' : null);
+          setSheet(sheet === 'update' ? 'menu' : sheet === 'downloads' ? 'settings' : null);
           return true;
         }
         if (webRef.current && canGoBack) {
@@ -335,7 +336,17 @@ export default function HomeScreen() {
           hasUpdate={hasUpdate}
           height={dockHeight}
           onAdjust={() => setSheet('dock')}
-          onSettings={() => setSheet('settings')}
+          onMenu={() => setSheet('menu')}
+        />
+      ) : null}
+
+      {sheet === 'menu' ? (
+        <MenuSheet
+          hasUpdate={hasUpdate}
+          onClose={() => setSheet(null)}
+          bottomInset={imePadding}
+          onOpenSettings={() => setSheet('settings')}
+          onOpenUpdate={() => setSheet('update')}
         />
       ) : null}
 
@@ -350,7 +361,7 @@ export default function HomeScreen() {
 
       {sheet === 'update' ? (
         <UpdateSheet
-          onClose={() => setSheet('settings')}
+          onClose={() => setSheet('menu')}
           bottomInset={imePadding}
           onHasUpdateChange={setHasUpdate}
         />
@@ -362,10 +373,8 @@ export default function HomeScreen() {
           onClose={() => setSheet(null)}
           bottomInset={imePadding}
           onOpenConnect={() => setSheet('connect')}
-          onOpenUpdate={() => setSheet('update')}
           onOpenDownloads={() => setSheet('downloads')}
           onClear={confirmClear}
-          hasUpdate={hasUpdate}
         />
       ) : null}
 

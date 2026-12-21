@@ -5,12 +5,12 @@ import { useTheme } from '@/src/theme';
 
 type BottomBarProps = {
   onAdjust: () => void;
-  onSettings: () => void;
+  onMenu: () => void;
   hasUpdate: boolean;
   height: number;
 };
 
-export function BottomBar({ onAdjust, onSettings, hasUpdate, height }: BottomBarProps) {
+export function BottomBar({ onAdjust, onMenu, hasUpdate, height }: BottomBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -38,14 +38,14 @@ export function BottomBar({ onAdjust, onSettings, hasUpdate, height }: BottomBar
       </Pressable>
       <Pressable
         style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surface2 }]}
-        onPress={onSettings}
-        accessibilityLabel="设置"
+        onPress={onMenu}
+        accessibilityLabel="菜单"
       >
         <View style={styles.iconWrap}>
-          <Ionicons name="options-outline" size={23} color={colors.muted} />
+          <Ionicons name="menu-outline" size={24} color={colors.muted} />
           {hasUpdate ? <View style={[styles.badge, { backgroundColor: colors.danger }]} /> : null}
         </View>
-        <Text style={[styles.label, { color: colors.muted }]}>设置</Text>
+        <Text style={[styles.label, { color: colors.muted }]}>菜单</Text>
       </Pressable>
     </View>
   );

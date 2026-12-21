@@ -11,10 +11,8 @@ type SettingsSheetProps = {
   bottomInset?: number;
   current: WebAddress | null;
   onOpenConnect: () => void;
-  onOpenUpdate: () => void;
   onOpenDownloads: () => void;
   onClear: () => void;
-  hasUpdate: boolean;
 };
 
 const MODES: { key: ThemeMode; label: string }[] = [
@@ -28,10 +26,8 @@ export function SettingsSheet({
   bottomInset,
   current,
   onOpenConnect,
-  onOpenUpdate,
   onOpenDownloads,
   onClear,
-  hasUpdate,
 }: SettingsSheetProps) {
   const { colors, mode, setMode } = useTheme();
 
@@ -67,28 +63,6 @@ export function SettingsSheet({
           );
         })}
       </View>
-
-      <Text style={[styles.sectionLabel, { color: colors.muted }]}>更新</Text>
-      <Pressable
-        onPress={onOpenUpdate}
-        style={({ pressed }) => [
-          styles.card,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-          pressed && { opacity: 0.85 },
-        ]}
-      >
-        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
-          <Ionicons name="download-outline" size={20} color={colors.accent} />
-        </View>
-        <View style={styles.cardText}>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>App 更新</Text>
-          <Text style={[styles.cardSub, { color: hasUpdate ? colors.accent : colors.muted }]}>
-            {hasUpdate ? '发现新版本，点击查看' : `当前版本 v${currentVersion()}`}
-          </Text>
-        </View>
-        {hasUpdate ? <View style={[styles.dot, { backgroundColor: colors.danger }]} /> : null}
-        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-      </Pressable>
 
       <Text style={[styles.sectionLabel, { color: colors.muted }]}>下载</Text>
       <Pressable
@@ -205,7 +179,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardText: { flex: 1 },
-  dot: { width: 9, height: 9, borderRadius: 5 },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { fontSize: 12, marginTop: 3 },
   help: { fontSize: 12, marginLeft: 6, marginBottom: 12 },
