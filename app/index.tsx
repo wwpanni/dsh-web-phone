@@ -147,7 +147,7 @@ export default function HomeScreen() {
         <Text style={styles.subtitle}>输入你的 DSH Web 地址，像在电脑浏览器里一样使用。</Text>
         <TextInput
           style={styles.setupInput}
-          placeholder="https://your-dsh.example.com:44433"
+          placeholder="https://your-dsh.example.com"
           placeholderTextColor="#888"
           value={input}
           onChangeText={setInput}

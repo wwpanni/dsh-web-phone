@@ -13,6 +13,7 @@ import {
 import { clearAll } from '@/src/storage';
 import {
   checkForUpdate,
+  currentBuild,
   currentVersion,
   downloadAndInstall,
   formatBytes,
@@ -86,7 +87,7 @@ export default function SettingsScreen() {
 
       <View style={styles.card}>
         <Text style={styles.label}>版本</Text>
-        <Text style={styles.value}>{currentVersion()}（Android 100）</Text>
+        <Text style={styles.value}>{currentVersion()}（Android {currentBuild()}）</Text>
       </View>
       <View style={styles.card}>
         <Text style={styles.label}>应用内更新</Text>

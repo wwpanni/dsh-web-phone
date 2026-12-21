@@ -21,7 +21,7 @@
 ## 使用
 
 1. 安装 APK。
-2. 首次打开输入 DSH Web 地址，例如 `https://your-domain:44433` 或 `http://192.168.1.10:44433`。
+2. 首次打开输入 DSH Web 地址，例如 `https://your-domain`（HTTPS 默认 443 端口）或局域网 `http://192.168.1.10:13080`。
 3. 在网页中正常登录 DeepSeek Harness 即可。
 4. 以后打开「设置 → 检查更新」即可升级 App；首次安装时若系统提示，请允许本应用安装未知应用。
 
@@ -35,6 +35,8 @@ npm run typecheck
 npx expo export --platform android
 npx expo prebuild --platform android --clean
 ```
+
+应用图标由 `scripts/generate-icon.mjs` 生成，源文件是 `assets/icon.png`。
 
 ## 签名与更新
 

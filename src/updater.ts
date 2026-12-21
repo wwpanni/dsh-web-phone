@@ -53,6 +53,10 @@ export function currentVersion(): string {
   return Constants.expoConfig?.version ?? '1.0.0';
 }
 
+export function currentBuild(): string {
+  return String(Constants.expoConfig?.android?.versionCode ?? 100);
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '未知大小';
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
