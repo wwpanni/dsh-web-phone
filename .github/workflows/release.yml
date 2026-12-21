@@ -1,0 +1,64 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prebuild Android
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build signed release APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/signing/dsh-remote.p12" \
+            -Pandroid.injected.signing.store.password=dshremote123 \
+            -Pandroid.injected.signing.store.type=pkcs12 \
+            -Pandroid.injected.signing.key.alias=dshremote \
+            -Pandroid.injected.signing.key.password=dshremote123
+
+      - name: Package release assets
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          mkdir -p dist
+          cp "$APK" "dist/dsh-web-phone-${TAG}.apk"
+          sha256sum "dist/dsh-web-phone-${TAG}.apk" > "dist/dsh-web-phone-${TAG}.apk.sha256"
+          cp "$APK" "dist/dsh-web-phone-latest.apk"
+          cp "dist/dsh-web-phone-${TAG}.apk.sha256" "dist/dsh-web-phone-latest.apk.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/dsh-web-phone-*.apk
+            dist/dsh-web-phone-*.apk.sha256

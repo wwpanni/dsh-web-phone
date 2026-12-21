@@ -1,0 +1,41 @@
+# DSH Web 手机版
+
+一个把 DeepSeek Harness Web 端装进手机的 Android 外壳 App。它本身不实现 DSH 功能，也不要求在 DSH 里安装任何插件：你输入自己的 DSH Web 地址，登录后就是一个内置浏览器。
+
+## 功能
+
+- 内置浏览器：打开你的 DSH Web 地址，支持局域网和 Lucky 反向代理等任意可访问的 HTTP/HTTPS 地址。
+- 多站点：保存多个地址，在「站点」里快速切换。
+- 前进 / 后退 / 刷新：底部工具栏操作网页；安卓实体返回键优先回退网页。
+- 外链处理：电话、短信、邮件等链接交给系统应用打开。
+- 本地保存：地址保存在设备本地（SecureStore），首次打开需要手动输入地址，没有默认密码或扫码配对。
+- 版本与清空：设置页显示版本，可一键清空本机地址本。
+
+## 下载
+
+最新 APK：<https://github.com/wwpanni/dsh-web-phone/releases/latest/download/dsh-web-phone-latest.apk>
+
+校验文件：<https://github.com/wwpanni/dsh-web-phone/releases/latest/download/dsh-web-phone-latest.apk.sha256>
+
+## 使用
+
+1. 安装 APK。
+2. 首次打开输入 DSH Web 地址，例如 `https://your-domain:44433` 或 `http://192.168.1.10:44433`。
+3. 在网页中正常登录 DeepSeek Harness 即可。
+
+## 开发
+
+需要 Node 20+ 与 JDK 17。
+
+```bash
+npm install
+npm run typecheck
+npx expo export --platform android
+npx expo prebuild --platform android --clean
+```
+
+## 签名与更新
+
+`signing/dsh-remote.p12` 是社区构建固定签名密钥（PKCS#12，别名 `dshremote`，口令 `dshremote123`）。每次 Release 都用同一把密钥，因此后续版本可以直接覆盖安装。详见 `signing/README.md`。
+
+如需自己分发，请替换密钥并修改 `.github/workflows/release.yml` 中的口令，或改用 GitHub Secrets。
