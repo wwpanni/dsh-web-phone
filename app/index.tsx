@@ -145,6 +145,9 @@ export default function HomeScreen() {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
     revealTimerRef.current = setTimeout(() => {
       revealTimerRef.current = null;
+      webRef.current?.injectJavaScript(
+        'window.__dshPhoneForceReveal && window.__dshPhoneForceReveal(); true;',
+      );
       setLoading(false);
     }, 15000);
     webRef.current?.injectJavaScript(
@@ -163,6 +166,9 @@ export default function HomeScreen() {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
     revealTimerRef.current = setTimeout(() => {
       revealTimerRef.current = null;
+      webRef.current?.injectJavaScript(
+        'window.__dshPhoneForceReveal && window.__dshPhoneForceReveal(); true;',
+      );
       setLoading(false);
     }, delay);
   }, []);

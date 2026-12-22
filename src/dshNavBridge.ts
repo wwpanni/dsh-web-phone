@@ -397,6 +397,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   var REFRESH_SNAPSHOT_KEY = 'dsh-phone-refresh-snapshot';
   var AUTO_SESSION_DONE_KEY = 'dsh-phone-auto-new-session';
   var NEW_SESSION_LABELS = ['新建会话', 'New session', '新規セッション', 'Nueva sesión', 'Nouvelle séance', 'Neue Sitzung', 'Новая сессия', 'Nova sessão'];
+  var SETTINGS_LABELS = ['设置', 'Settings', '設定', 'Ajustes', 'Configuración', 'Paramètres', 'Einstellungen', 'Настройки', 'Configurações'];
 
   function readStore(key) {
     try { return window.sessionStorage.getItem(key); } catch (e) { return null; }
@@ -450,6 +451,18 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     }
     return null;
   }
+  function findSettingsTrigger(savedLabel) {
+    var buttons = document.querySelectorAll('button[aria-haspopup="dialog"][aria-label]');
+    var saved = null;
+    for (var i = 0; i < buttons.length; i++) {
+      var label = labelOf(buttons[i]);
+      for (var j = 0; j < SETTINGS_LABELS.length; j++) {
+        if (label === SETTINGS_LABELS[j]) return buttons[i];
+      }
+      if (savedLabel && label === savedLabel) saved = buttons[i];
+    }
+    return saved;
+  }
   function findCardByPkg(pkg) {
     var cards = document.querySelectorAll('[data-plugin-package]');
     for (var i = 0; i < cards.length; i++) {
@@ -469,6 +482,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     var snapshot = {
       ts: Date.now(),
       nonConversation: false,
+      conversationSession: null,
       panelLabel: null,
       settingsOpen: false,
       settingsLabel: null,
@@ -484,6 +498,16 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         snapshot.settingsOpen = true;
         var trigger = document.querySelector('button[aria-haspopup="dialog"][aria-expanded="true"]');
         if (trigger) snapshot.settingsLabel = labelOf(trigger);
+        if (!snapshot.settingsLabel) {
+          var knownTrigger = findSettingsTrigger(null);
+          if (knownTrigger) snapshot.settingsLabel = labelOf(knownTrigger);
+        }
+      }
+      var conversation = document.querySelector('[data-conversation-content]');
+      if (conversation) {
+        var convSession = conversation.getAttribute('data-conversation-session') || '';
+        var convPhase = conversation.getAttribute('data-content-phase') || '';
+        if (convSession && convPhase === 'active') snapshot.conversationSession = convSession;
       }
       var plugin = visiblePluginDetail();
       if (plugin) {
@@ -526,6 +550,25 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     post({ type: 'DSH_RESTORE_DONE' });
   }
 
+  function applyRestoreMask() {
+    try {
+      var root = document.documentElement;
+      if (root) root.classList.add('dsh-phone-restoring');
+      if (document.head && !document.getElementById('dsh-phone-restoring-style')) {
+        var style = document.createElement('style');
+        style.id = 'dsh-phone-restoring-style';
+        style.textContent = 'html.dsh-phone-restoring body{visibility:hidden !important;}';
+        document.head.appendChild(style);
+      }
+    } catch (e) {}
+  }
+
+  window.__dshPhoneForceReveal = function () {
+    window.__dshPhoneRestoreCancelled = true;
+    try { removeStore(REFRESH_SNAPSHOT_KEY); } catch (e) {}
+    finishRestoreMask();
+  };
+
   function restoreRefreshSnapshot() {
     var raw = readStore(REFRESH_SNAPSHOT_KEY);
     if (!raw) { finishRestoreMask(); return; }
@@ -536,12 +579,17 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       finishRestoreMask();
       return;
     }
-    var deadline = Date.now() + 25000;
+    window.__dshPhoneRestoreCancelled = false;
+    if (snapshot.nonConversation || snapshot.conversationSession) applyRestoreMask();
+    var deadline = Date.now() + 8000;
     var lastPanelClick = 0;
     var lastCardClick = 0;
     var lastRowClick = 0;
     var lastScheduleClick = 0;
-    var lastSettingsClick = 0;
+    var settingsClickAt = 0;
+    var settingsFailed = false;
+    var openedDrawerForSettings = false;
+    var openedDrawerForSettingsAt = 0;
     var stopped = false;
     var attemptTimer = 0;
     var observer = null;
@@ -568,6 +616,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     }
     function attempt() {
       if (stopped) return;
+      if (window.__dshPhoneRestoreCancelled) { stop(); return; }
       lastAttempt = Date.now();
       if (Date.now() > deadline) { stop(); return; }
       // A login page has replaced the DSH shell (expired session): do not hide
@@ -577,6 +626,12 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       } catch (e) {}
       var pending = false;
       try {
+        if (snapshot.conversationSession) {
+          var conv = document.querySelector('[data-conversation-content]');
+          var convSession = conv ? (conv.getAttribute('data-conversation-session') || '') : '';
+          var convPhase = conv ? (conv.getAttribute('data-content-phase') || '') : '';
+          if (!(conv && convSession === snapshot.conversationSession && convPhase === 'active')) pending = true;
+        }
         if (snapshot.panelLabel) {
           var currentRow = activePanelRow();
           if (!currentRow || labelOf(currentRow) !== snapshot.panelLabel) {
@@ -651,16 +706,37 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         }
         if (snapshot.settingsOpen) {
           var settingsModal = document.querySelector('[data-shortcut-modal="settings"]');
-          if (!(settingsModal && isVisible(settingsModal))) {
-            if (retriable(lastSettingsClick)) {
-              var trigger = snapshot.settingsLabel ? findButtonByLabel(snapshot.settingsLabel) : null;
-              if (!trigger) {
-                var dialogButtons = document.querySelectorAll('button[aria-haspopup="dialog"][aria-label]');
-                if (dialogButtons.length > 0) trigger = dialogButtons[0];
-              }
-              if (trigger) { trigger.click(); lastSettingsClick = Date.now(); }
+          if (settingsModal && isVisible(settingsModal)) {
+            if (openedDrawerForSettings) {
+              var drawerMask = document.querySelector('[data-sidebar-mask]');
+              if (drawerMask && typeof drawerMask.click === 'function') drawerMask.click();
+              openedDrawerForSettings = false;
+              openedDrawerForSettingsAt = 0;
             }
-            pending = true;
+          } else if (!settingsFailed) {
+            if (settingsClickAt !== 0) {
+              if (Date.now() - settingsClickAt > 500) settingsFailed = true;
+              else pending = true;
+            } else {
+              var trigger = findSettingsTrigger(snapshot.settingsLabel);
+              if (trigger && isVisible(trigger)) {
+                trigger.click();
+                settingsClickAt = Date.now();
+                pending = true;
+              } else if (!drawerOpen() && openedDrawerForSettingsAt === 0) {
+                if (clickDrawerOpenButton()) {
+                  openedDrawerForSettingsAt = Date.now();
+                  openedDrawerForSettings = true;
+                } else {
+                  settingsFailed = true;
+                }
+                pending = true;
+              } else if (openedDrawerForSettingsAt !== 0 && Date.now() - openedDrawerForSettingsAt > 600) {
+                settingsFailed = true;
+              } else {
+                pending = true;
+              }
+            }
           }
         }
       } catch (e) {}
@@ -787,7 +863,7 @@ export const REFRESH_PRELOAD_SCRIPT = `(function () {
     var snapshot = null;
     try { snapshot = JSON.parse(raw); } catch (e) { return; }
     if (!snapshot || !snapshot.ts || Date.now() - snapshot.ts > 60000) return;
-    if (!snapshot.nonConversation) return;
+    if (!snapshot.nonConversation && !snapshot.conversationSession) return;
     var STYLE_ID = 'dsh-phone-restoring-style';
     var STYLE_TEXT = 'html.dsh-phone-restoring body{visibility:hidden !important;}';
     var root = null;

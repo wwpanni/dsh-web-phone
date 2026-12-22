@@ -52,6 +52,38 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
     return null;
   }
 
+  function attemptKey(state) {
+    var source = (state.username || '') + '|' + state.password;
+    var hash = 5381;
+    for (var i = 0; i < source.length; i++) hash = ((hash << 5) + hash + source.charCodeAt(i)) | 0;
+    var origin = '';
+    try { origin = String(window.location.origin || ''); } catch (e) {}
+    return 'dsh-phone-login-attempted:' + origin + ':' + (hash >>> 0) + ':' + source.length;
+  }
+
+  function hasAttempted(state) {
+    try { return window.sessionStorage.getItem(attemptKey(state)) === '1'; } catch (e) { return false; }
+  }
+
+  function markAttempted(state) {
+    try { window.sessionStorage.setItem(attemptKey(state), '1'); } catch (e) {}
+  }
+
+  function clearAttempt(state) {
+    if (!state || !state.password) return;
+    try { window.sessionStorage.removeItem(attemptKey(state)); } catch (e) {}
+  }
+
+  function isMainApp() {
+    return !findPasswordInput() && !!document.querySelector('[data-sidebar-toggle], [data-sidebar-opener], [data-conversation-content]');
+  }
+
+  function clearAttemptIfMain() {
+    if (!isMainApp()) return;
+    var st = window.__dshLoginState;
+    if (st && st.password) clearAttempt(st);
+  }
+
   function isLoginContext(input, form) {
     if (document.getElementById('token-form') && form && form.id === 'token-form') return true;
     if (input.id === 'token') return true;
@@ -80,6 +112,10 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
     if (!state || state.auto !== true || !state.password) return false;
     if (force) window.__dshLoginAttempted = false;
     if (window.__dshLoginAttempted) return false;
+    if (hasAttempted(state)) {
+      window.__dshLoginFailed = true;
+      return false;
+    }
     var input = findPasswordInput();
     if (!input || !isVisible(input)) return false;
     var form = input.form || (input.closest ? input.closest('form') : null);
@@ -95,6 +131,7 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
       }
       setValue(input, state.password);
       if (!form) return true;
+      markAttempted(state);
       var submitBtn = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
       if (typeof form.requestSubmit === 'function') {
         if (submitBtn && !submitBtn.disabled) form.requestSubmit(submitBtn);
@@ -111,8 +148,12 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
   };
 
   window.__dshLoginConfig = function (next) {
+    var previous = window.__dshLoginState;
     window.__dshLoginState = next && next.auto === true && next.password ? next : null;
+    if (previous && previous.password) clearAttempt(previous);
+    if (window.__dshLoginState) clearAttempt(window.__dshLoginState);
     window.__dshLoginAttempted = false;
+    window.__dshLoginFailed = false;
     schedule();
   };
 
@@ -122,6 +163,7 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
     scheduled = true;
     window.setTimeout(function () {
       scheduled = false;
+      clearAttemptIfMain();
       window.__dshLoginTry(false);
     }, 120);
   }
@@ -134,9 +176,11 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
   }
 
   function boot() {
+    clearAttemptIfMain();
     window.__dshLoginTry(false);
     try {
       var observer = new MutationObserver(function (mutations) {
+        clearAttemptIfMain();
         if (window.__dshLoginAttempted) return;
         for (var i = 0; i < mutations.length; i++) {
           var added = mutations[i].addedNodes;
@@ -147,7 +191,10 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
       });
       observer.observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) {}
-    window.setTimeout(function () { window.__dshLoginTry(false); }, 600);
+    window.setTimeout(function () {
+      clearAttemptIfMain();
+      window.__dshLoginTry(false);
+    }, 600);
   }
 
   if (document.readyState === 'loading') {

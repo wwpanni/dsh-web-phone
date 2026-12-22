@@ -5,11 +5,13 @@ import { Toast, type ToastMessage } from '@/src/ui/Toast';
 import { useTheme } from '@/src/theme';
 import {
   checkForUpdate,
+  createUpdateDownload,
   currentVersion,
-  downloadUpdate,
   formatBytes,
   installApk,
+  isUpdateDownloadCancelled,
   type AppUpdate,
+  type UpdateDownloadController,
   type UpdateSource,
 } from '@/src/updater';
 
@@ -31,6 +33,8 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
   const [downloadedUri, setDownloadedUri] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [paused, setPaused] = useState(false);
+  const downloadRef = useRef<UpdateDownloadController | null>(null);
   const toastIdRef = useRef(0);
   const downloading = downloadingSource !== null;
 
@@ -61,6 +65,14 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    return () => {
+      const controller = downloadRef.current;
+      downloadRef.current = null;
+      if (controller) void controller.cancel();
+    };
+  }, []);
+
   const doInstall = useCallback(async (uri: string) => {
     setInstallError(null);
     try {
@@ -86,15 +98,24 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     setAttemptInfo(null);
     setProgress(0);
     setInstallError(null);
+    setPaused(false);
+    const controller = createUpdateDownload(update, {
+      source,
+      onProgress: (percent) => setProgress(percent),
+      onAttempt: (attempt, total) => {
+        if (source === 'cn') setAttemptInfo({ attempt, total });
+      },
+      onStateChange: (state) => setPaused(state === 'paused'),
+    });
+    downloadRef.current = controller;
     try {
-      const uri = await downloadUpdate(update, (percent) => setProgress(percent), {
-        source,
-        onAttempt: (attempt, total) => {
-          if (source === 'cn') setAttemptInfo({ attempt, total });
-        },
-      });
+      const uri = await controller.start();
+      downloadRef.current = null;
       setDownloadedUri(uri);
       setProgress(1);
+      setDownloadingSource(null);
+      setAttemptInfo(null);
+      setPaused(false);
       const confirmed = await new Promise<boolean>((resolve) => {
         Alert.alert('下载完成', `${update.tag} 已下载完成，是否立即更新？`, [
           { text: '取消', style: 'cancel', onPress: () => resolve(false) },
@@ -103,12 +124,43 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       });
       if (confirmed) await doInstall(uri);
     } catch (err) {
-      setInstallError(err instanceof Error ? err.message : String(err));
+      if (isUpdateDownloadCancelled(err)) {
+        toastIdRef.current += 1;
+        setToast({ id: toastIdRef.current, message: '已取消下载' });
+      } else {
+        setInstallError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setDownloadingSource(null);
-      setAttemptInfo(null);
+      if (downloadRef.current === controller) {
+        downloadRef.current = null;
+        setDownloadingSource(null);
+        setAttemptInfo(null);
+        setPaused(false);
+      }
     }
   }, [doInstall, downloadedUri, downloading, update]);
+
+  const pauseDownload = useCallback(async () => {
+    const controller = downloadRef.current;
+    if (!controller || paused) return;
+    try {
+      await controller.pause();
+    } catch (err) {
+      setInstallError(err instanceof Error ? err.message : String(err));
+    }
+  }, [paused]);
+
+  const resumeDownload = useCallback(async () => {
+    const controller = downloadRef.current;
+    if (!controller || !paused) return;
+    await controller.resume();
+  }, [paused]);
+
+  const cancelDownload = useCallback(async () => {
+    const controller = downloadRef.current;
+    if (!controller) return;
+    await controller.cancel();
+  }, []);
 
   const hideToast = useCallback((id: number) => {
     setToast((current) => (current && current.id === id ? null : current));
@@ -216,42 +268,76 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
           <Text style={[styles.size, { color: colors.muted }]}>
             APK 大小：{formatBytes(update.size)}
           </Text>
-          <View style={styles.actionRow}>
-            <Pressable
-              onPress={() => void install('github')}
-              disabled={downloading}
-              style={({ pressed }) => [
-                styles.installButton,
-                { backgroundColor: colors.accent, opacity: downloading ? 0.7 : pressed ? 0.85 : 1 },
-              ]}
-            >
-              <Text style={[styles.installText, { color: colors.onAccent }]}>
-                {downloadingSource === 'github'
-                  ? `下载中 ${Math.round(progress * 100)}%`
-                  : downloadedUri
-                    ? '下载完成 · 立即安装'
-                    : '下载更新'}
+          {downloading ? (
+            <>
+              <View style={styles.actionRow}>
+                <Pressable
+                  onPress={() => void (paused ? resumeDownload() : pauseDownload())}
+                  style={({ pressed }) => [
+                    styles.controlButton,
+                    {
+                      backgroundColor: paused ? colors.accent2 : colors.surface2,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.controlText,
+                      { color: paused ? colors.onAccent : colors.text },
+                    ]}
+                  >
+                    {paused ? '继续下载' : '暂停下载'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void cancelDownload()}
+                  style={({ pressed }) => [
+                    styles.controlButton,
+                    {
+                      backgroundColor: colors.surface2,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.controlText, { color: colors.danger }]}>取消下载</Text>
+                </Pressable>
+              </View>
+              <Text style={[styles.progressStatus, { color: colors.muted }]}>
+                {paused ? '已暂停' : '下载中'} {Math.round(progress * 100)}%
               </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void install('cn')}
-              disabled={downloading || !!downloadedUri}
-              style={({ pressed }) => [
-                styles.cnButton,
-                {
-                  backgroundColor: colors.surface2,
-                  borderColor: colors.border,
-                  opacity: downloading || downloadedUri ? 0.55 : pressed ? 0.8 : 1,
-                },
-              ]}
-            >
-              <Text style={[styles.cnText, { color: colors.text }]}>
-                {downloadingSource === 'cn'
-                  ? `国内源 ${Math.round(progress * 100)}%`
-                  : '国内源下载'}
-              </Text>
-            </Pressable>
-          </View>
+            </>
+          ) : (
+            <View style={styles.actionRow}>
+              <Pressable
+                onPress={() => void install('github')}
+                style={({ pressed }) => [
+                  styles.installButton,
+                  { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Text style={[styles.installText, { color: colors.onAccent }]}>
+                  {downloadedUri ? '下载完成 · 立即安装' : '下载更新'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void install('cn')}
+                disabled={!!downloadedUri}
+                style={({ pressed }) => [
+                  styles.cnButton,
+                  {
+                    backgroundColor: colors.surface2,
+                    borderColor: colors.border,
+                    opacity: downloadedUri ? 0.55 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.cnText, { color: colors.text }]}>国内源下载</Text>
+              </Pressable>
+            </View>
+          )}
           {downloadingSource === 'cn' && attemptInfo ? (
             <Text style={[styles.attemptHint, { color: colors.muted }]}>
               正在尝试国内源线路 {attemptInfo.attempt}/{attemptInfo.total}…
@@ -281,7 +367,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       ) : null}
 
       <Text style={[styles.footnote, { color: colors.muted }]}>
-        从 GitHub Releases 获取新版本；国内源下载会依次尝试第三方加速线路，失败自动切换下一个源。下载 APK 完成后会询问是否立即更新；更新不会清除已保存的地址。
+        从 GitHub Releases 获取新版本；国内源下载会依次尝试第三方加速线路，失败自动切换下一个源。下载 APK 过程中可暂停、继续或取消下载，取消和关闭弹窗都会删除未完成的下载文件。下载完成后会询问是否立即更新；更新不会清除已保存的地址。
       </Text>
     </Sheet>
     <Toast toast={toast} onHidden={hideToast} />
@@ -333,6 +419,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cnText: { fontSize: 14, fontWeight: '600' },
+  controlButton: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  controlText: { fontSize: 14, fontWeight: '600' },
+  progressStatus: { fontSize: 12, marginTop: 8, textAlign: 'center' },
   attemptHint: { fontSize: 12, marginTop: 8, textAlign: 'center' },
   pageLink: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 12, marginTop: 2 },
   pageLinkText: { fontSize: 13 },
