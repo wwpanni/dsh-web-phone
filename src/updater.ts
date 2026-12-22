@@ -6,6 +6,20 @@ import { Platform } from 'react-native';
 const REPO = 'wwpanni/dsh-web-phone';
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
+/** 国内 GitHub 加速前缀，按顺序尝试。 */
+const CN_MIRROR_PREFIXES = [
+  'https://gh-proxy.com/',
+  'https://ghfast.top/',
+  'https://ghproxy.net/',
+];
+
+export type UpdateSource = 'github' | 'cn';
+
+export type DownloadUpdateOptions = {
+  source?: UpdateSource;
+  onAttempt?: (attempt: number, total: number) => void;
+};
+
 type ReleaseAsset = {
   name: string;
   browser_download_url: string;
@@ -119,6 +133,7 @@ export async function checkForUpdate(): Promise<AppUpdate | null> {
 export async function downloadUpdate(
   update: AppUpdate,
   onProgress?: (percent: number) => void,
+  options: DownloadUpdateOptions = {},
 ): Promise<string> {
   if (Platform.OS !== 'android') {
     throw new Error('当前平台不支持安装 APK');
@@ -128,22 +143,57 @@ export async function downloadUpdate(
   }
 
   const localUri = `${FileSystem.documentDirectory}dsh-web-phone-update.apk`;
-  await FileSystem.deleteAsync(localUri, { idempotent: true });
-  const task = FileSystem.createDownloadResumable(
-    update.apkUrl,
-    localUri,
-    {},
-    (progress) => {
-      const written = progress.totalBytesWritten;
-      const total = progress.totalBytesExpectedToWrite;
-      onProgress?.(total > 0 ? Math.min(1, written / total) : 0);
-    },
-  );
-  const result = await task.downloadAsync();
-  if (!result) {
-    throw new Error('下载已取消');
+  const source = options.source ?? 'github';
+  const urls =
+    source === 'cn'
+      ? CN_MIRROR_PREFIXES.map((prefix) => `${prefix}${update.apkUrl}`)
+      : [update.apkUrl];
+
+  let lastError: Error | null = null;
+  for (let index = 0; index < urls.length; index += 1) {
+    options.onAttempt?.(index + 1, urls.length);
+    onProgress?.(0);
+    try {
+      await FileSystem.deleteAsync(localUri, { idempotent: true });
+      const task = FileSystem.createDownloadResumable(
+        urls[index],
+        localUri,
+        {},
+        (progress) => {
+          const written = progress.totalBytesWritten;
+          const total =
+            progress.totalBytesExpectedToWrite > 0
+              ? progress.totalBytesExpectedToWrite
+              : update.size;
+          onProgress?.(total > 0 ? Math.min(1, written / total) : 0);
+        },
+      );
+      const result = await task.downloadAsync();
+      if (!result) {
+        throw new Error('下载已取消');
+      }
+      const info = await FileSystem.getInfoAsync(result.uri);
+      if (
+        update.size > 0 &&
+        info.exists &&
+        'size' in info &&
+        typeof info.size === 'number' &&
+        info.size !== update.size
+      ) {
+        throw new Error('下载文件大小与官方发布不一致');
+      }
+      return result.uri;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => undefined);
+    }
   }
-  return result.uri;
+  if (source === 'cn') {
+    throw new Error(
+      `国内源下载失败（已尝试 ${urls.length} 个加速源）：${lastError?.message ?? '未知错误'}`,
+    );
+  }
+  throw lastError ?? new Error('下载失败');
 }
 
 export async function installApk(localUri: string): Promise<void> {

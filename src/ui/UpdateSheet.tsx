@@ -10,6 +10,7 @@ import {
   formatBytes,
   installApk,
   type AppUpdate,
+  type UpdateSource,
 } from '@/src/updater';
 
 type UpdateSheetProps = {
@@ -24,12 +25,14 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
   const [checked, setChecked] = useState(false);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
+  const [downloadingSource, setDownloadingSource] = useState<UpdateSource | null>(null);
+  const [attemptInfo, setAttemptInfo] = useState<{ attempt: number; total: number } | null>(null);
   const [progress, setProgress] = useState(0);
   const [downloadedUri, setDownloadedUri] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastIdRef = useRef(0);
+  const downloading = downloadingSource !== null;
 
   const runCheck = useCallback(async (silent = false) => {
     if (checking) return;
@@ -67,7 +70,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     }
   }, []);
 
-  const install = useCallback(async () => {
+  const install = useCallback(async (source: UpdateSource = 'github') => {
     if (!update || downloading) return;
     if (downloadedUri) {
       const confirmed = await new Promise<boolean>((resolve) => {
@@ -79,11 +82,17 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       if (confirmed) await doInstall(downloadedUri);
       return;
     }
-    setDownloading(true);
+    setDownloadingSource(source);
+    setAttemptInfo(null);
     setProgress(0);
     setInstallError(null);
     try {
-      const uri = await downloadUpdate(update, (percent) => setProgress(percent));
+      const uri = await downloadUpdate(update, (percent) => setProgress(percent), {
+        source,
+        onAttempt: (attempt, total) => {
+          if (source === 'cn') setAttemptInfo({ attempt, total });
+        },
+      });
       setDownloadedUri(uri);
       setProgress(1);
       const confirmed = await new Promise<boolean>((resolve) => {
@@ -96,7 +105,8 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     } catch (err) {
       setInstallError(err instanceof Error ? err.message : String(err));
     } finally {
-      setDownloading(false);
+      setDownloadingSource(null);
+      setAttemptInfo(null);
     }
   }, [doInstall, downloadedUri, downloading, update]);
 
@@ -208,7 +218,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
           </Text>
           <View style={styles.actionRow}>
             <Pressable
-              onPress={() => void install()}
+              onPress={() => void install('github')}
               disabled={downloading}
               style={({ pressed }) => [
                 styles.installButton,
@@ -216,7 +226,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
               ]}
             >
               <Text style={[styles.installText, { color: colors.onAccent }]}>
-                {downloading
+                {downloadingSource === 'github'
                   ? `下载中 ${Math.round(progress * 100)}%`
                   : downloadedUri
                     ? '下载完成 · 立即安装'
@@ -224,16 +234,36 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
               </Text>
             </Pressable>
             <Pressable
-              onPress={() => void Linking.openURL(update.pageUrl)}
-              disabled={downloading}
+              onPress={() => void install('cn')}
+              disabled={downloading || !!downloadedUri}
               style={({ pressed }) => [
-                styles.pageButton,
-                { backgroundColor: colors.surface2, opacity: pressed ? 0.8 : 1 },
+                styles.cnButton,
+                {
+                  backgroundColor: colors.surface2,
+                  borderColor: colors.border,
+                  opacity: downloading || downloadedUri ? 0.55 : pressed ? 0.8 : 1,
+                },
               ]}
             >
-              <Text style={[styles.pageText, { color: colors.text }]}>发布页</Text>
+              <Text style={[styles.cnText, { color: colors.text }]}>
+                {downloadingSource === 'cn'
+                  ? `国内源 ${Math.round(progress * 100)}%`
+                  : '国内源下载'}
+              </Text>
             </Pressable>
           </View>
+          {downloadingSource === 'cn' && attemptInfo ? (
+            <Text style={[styles.attemptHint, { color: colors.muted }]}>
+              正在尝试国内源线路 {attemptInfo.attempt}/{attemptInfo.total}…
+            </Text>
+          ) : null}
+          <Pressable
+            onPress={() => void Linking.openURL(update.pageUrl)}
+            disabled={downloading}
+            style={({ pressed }) => [styles.pageLink, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Text style={[styles.pageLinkText, { color: colors.muted }]}>打开发布页</Text>
+          </Pressable>
           {downloading || downloadedUri ? (
             <View style={[styles.progressTrack, { backgroundColor: colors.surface2 }]}>
               <View
@@ -251,7 +281,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       ) : null}
 
       <Text style={[styles.footnote, { color: colors.muted }]}>
-        从 GitHub Releases 获取新版本，下载 APK 完成后会询问是否立即更新；更新不会清除已保存的地址。
+        从 GitHub Releases 获取新版本；国内源下载会依次尝试第三方加速线路，失败自动切换下一个源。下载 APK 完成后会询问是否立即更新；更新不会清除已保存的地址。
       </Text>
     </Sheet>
     <Toast toast={toast} onHidden={hideToast} />
@@ -295,13 +325,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   installText: { fontSize: 14, fontWeight: '600' },
-  pageButton: {
+  cnButton: {
+    flex: 1,
     borderRadius: 12,
     paddingVertical: 11,
-    paddingHorizontal: 14,
+    borderWidth: 1,
     alignItems: 'center',
   },
-  pageText: { fontSize: 14, fontWeight: '600' },
+  cnText: { fontSize: 14, fontWeight: '600' },
+  attemptHint: { fontSize: 12, marginTop: 8, textAlign: 'center' },
+  pageLink: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 12, marginTop: 2 },
+  pageLinkText: { fontSize: 13 },
   progressTrack: { height: 5, borderRadius: 3, overflow: 'hidden', marginTop: 10 },
   progressBar: { height: 5, borderRadius: 3 },
   footnote: { fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4, paddingHorizontal: 6 },
