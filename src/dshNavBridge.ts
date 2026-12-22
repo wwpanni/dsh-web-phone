@@ -13,7 +13,8 @@
  *  3. DSH global panel (plugin manager, schedule, ...):
  *       a. plugin manager detail/list headers → click their own back button
  *       b. schedule task detail → Escape on the detail aside
- *       c. otherwise → open the sidebar drawer and click the current session
+ *       c. otherwise → close the panel directly through the layout store
+ *          (selectPanel(null)), returning to the current conversation
  *  4. no DSH layer → report canBack=false so the app falls back to webview
  *     history / double-back exit.
  *
@@ -115,7 +116,15 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         if (!ae || ae === document.body || ae === document.documentElement) return;
         var tag = ae.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae.isContentEditable) return;
-        if (modals().length > 0) return;
+        // Keep focus inside non-drawer modal layers (settings dialog, menus),
+        // but blur triggers whose focus is left behind while the drawer (or
+        // nothing) is open: the drawer toggle has a focus Tooltip ("收起侧边栏").
+        var list = modals();
+        for (var m = 0; m < list.length; m++) {
+          var modal = list[m];
+          if (modal.getAttribute('data-shortcut-modal') === 'sidebar') continue;
+          if (modal.contains(ae)) return;
+        }
         if (typeof ae.blur === 'function') ae.blur();
       }, delays[i]);
     }
@@ -193,48 +202,8 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return true;
   }
 
-  var panelBackDrawerPending = false;
-  var pendingDrawerSeenOpen = false;
-
   function drawerMode() {
     return document.querySelector('[data-sidebar-drawer]') !== null;
-  }
-
-  function pickSessionRow() {
-    var rows = document.querySelectorAll('[data-row-key^="session:"]');
-    var selected = null;
-    var first = null;
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-      if (!isVisible(row)) continue;
-      if (row.hasAttribute('aria-description')) continue;
-      if (!first) first = row;
-      if (row.getAttribute('aria-selected') === 'true') { selected = row; break; }
-    }
-    return selected || first;
-  }
-
-  function pickFromDrawerSoon(deadline) {
-    var pick = pickSessionRow();
-    if (pick && typeof pick.click === 'function') {
-      pick.click();
-      blurSoon();
-      return true;
-    }
-    if (Date.now() < deadline) {
-      window.setTimeout(function () { pickFromDrawerSoon(deadline); }, 90);
-      return false;
-    }
-    if (drawerOpen()) pressEscape(document.body);
-    return false;
-  }
-
-  function openSessionFromPanel() {
-    var toggle = document.querySelector('[data-sidebar-toggle]') || document.querySelector('[data-sidebar-opener]');
-    if (!toggle) return false;
-    toggle.click();
-    pickFromDrawerSoon(Date.now() + 1800);
-    return true;
   }
 
   function clickDrawerOpenButton() {
@@ -256,17 +225,6 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return false;
   }
 
-  function openDrawerForPanelBack() {
-    if (!clickDrawerOpenButton()) return openSessionFromPanel();
-    // Remember this drawer came from a global-panel root back: the next back
-    // closes it and returns to the current session instead of re-opening the
-    // panel or looping.
-    panelBackDrawerPending = true;
-    pendingDrawerSeenOpen = false;
-    blurSoon();
-    return true;
-  }
-
   function closeDrawer() {
     var drawer = document.querySelector(DRAWER_SELECTOR);
     if (!drawer) return false;
@@ -280,16 +238,36 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return true;
   }
 
-  function leavePanelDrawerToSession() {
-    var pick = pickSessionRow();
-    if (pick && typeof pick.click === 'function') {
-      pick.click();
+  function layoutActions(node) {
+    if (!node) return null;
+    var keys = [];
+    try { keys = Object.keys(node); } catch (e) { return null; }
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].indexOf('__reactFiber$') !== 0) continue;
+      var fiber = node[keys[i]];
+      var depth = 0;
+      while (fiber && depth < 60) {
+        var props = fiber.memoizedProps || fiber.pendingProps;
+        if (props && props.actions && typeof props.actions.selectPanel === 'function') return props.actions;
+        fiber = fiber.return;
+        depth++;
+      }
+    }
+    return null;
+  }
+
+  function closePanelToSession() {
+    var panel = panelElement();
+    if (!panel) return false;
+    var actions = layoutActions(panel);
+    if (!actions) return false;
+    try {
+      actions.selectPanel(null);
       blurSoon();
       return true;
+    } catch (e) {
+      return false;
     }
-    closeDrawer();
-    window.setTimeout(function () { openSessionFromPanel(); }, 160);
-    return true;
   }
 
   // ---- swipe gestures (home page only) -----------------------------------------
@@ -378,7 +356,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     if (dx > 0) {
       // Open: only on the session home page; any start position is allowed.
       if (!isHomePage()) return;
-      clickDrawerOpenButton();
+      if (clickDrawerOpenButton()) blurSoon();
       return;
     }
     // Leftward swipes do nothing; the drawer closes via toggle/mask only.
@@ -463,6 +441,34 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     }
     return saved;
   }
+  var ACCOUNT_MENU_LABELS = ['账号菜单', 'Account menu', 'アカウントメニュー', 'Menú de cuenta', 'Menu du compte', 'Kontomenü', 'Меню аккаунта', 'Menu da conta'];
+  function findAccountMenuTrigger(savedLabel) {
+    var buttons = document.querySelectorAll('button[aria-haspopup="menu"][aria-label]');
+    var saved = null;
+    for (var i = 0; i < buttons.length; i++) {
+      var label = labelOf(buttons[i]);
+      for (var j = 0; j < ACCOUNT_MENU_LABELS.length; j++) {
+        if (label === ACCOUNT_MENU_LABELS[j]) return buttons[i];
+      }
+      if (savedLabel && label === savedLabel) saved = buttons[i];
+    }
+    return saved;
+  }
+  function findSettingsMenuItem() {
+    var items = document.querySelectorAll('[role="menuitem"]');
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (item.getAttribute('aria-disabled') === 'true') continue;
+      var spans = item.querySelectorAll('span');
+      for (var s = 0; s < spans.length; s++) {
+        var text = (spans[s].textContent || '').trim();
+        for (var j = 0; j < SETTINGS_LABELS.length; j++) {
+          if (text === SETTINGS_LABELS[j]) return item;
+        }
+      }
+    }
+    return null;
+  }
   function findCardByPkg(pkg) {
     var cards = document.querySelectorAll('[data-plugin-package]');
     for (var i = 0; i < cards.length; i++) {
@@ -501,6 +507,10 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         if (!snapshot.settingsLabel) {
           var knownTrigger = findSettingsTrigger(null);
           if (knownTrigger) snapshot.settingsLabel = labelOf(knownTrigger);
+        }
+        if (!snapshot.settingsLabel) {
+          var accountTrigger = findAccountMenuTrigger(null);
+          if (accountTrigger) snapshot.settingsLabel = labelOf(accountTrigger);
         }
       }
       var conversation = document.querySelector('[data-conversation-content]');
@@ -586,10 +596,11 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     var lastCardClick = 0;
     var lastRowClick = 0;
     var lastScheduleClick = 0;
-    var settingsClickAt = 0;
+    var settingsPhase = 0;
+    var settingsPhaseAt = 0;
     var settingsFailed = false;
-    var openedDrawerForSettings = false;
-    var openedDrawerForSettingsAt = 0;
+    var settingsDrawerOpened = false;
+    var settingsDrawerAt = 0;
     var stopped = false;
     var attemptTimer = 0;
     var observer = null;
@@ -707,34 +718,85 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         if (snapshot.settingsOpen) {
           var settingsModal = document.querySelector('[data-shortcut-modal="settings"]');
           if (settingsModal && isVisible(settingsModal)) {
-            if (openedDrawerForSettings) {
+            if (settingsDrawerOpened || drawerOpen()) {
               var drawerMask = document.querySelector('[data-sidebar-mask]');
               if (drawerMask && typeof drawerMask.click === 'function') drawerMask.click();
-              openedDrawerForSettings = false;
-              openedDrawerForSettingsAt = 0;
+              else pressEscape(document.body);
+              settingsDrawerOpened = false;
+              settingsDrawerAt = 0;
+              blurSoon();
             }
+            settingsPhase = 0;
           } else if (!settingsFailed) {
-            if (settingsClickAt !== 0) {
-              if (Date.now() - settingsClickAt > 500) settingsFailed = true;
-              else pending = true;
-            } else {
-              var trigger = findSettingsTrigger(snapshot.settingsLabel);
-              if (trigger && isVisible(trigger)) {
-                trigger.click();
-                settingsClickAt = Date.now();
+            var settingsWaited = settingsPhaseAt === 0 ? 0 : Date.now() - settingsPhaseAt;
+            if (settingsPhase === 1) {
+              var settingsItem = findSettingsMenuItem();
+              if (settingsItem) {
+                settingsItem.click();
+                settingsPhase = 2;
+                settingsPhaseAt = Date.now();
+                blurSoon();
                 pending = true;
-              } else if (!drawerOpen() && openedDrawerForSettingsAt === 0) {
-                if (clickDrawerOpenButton()) {
-                  openedDrawerForSettingsAt = Date.now();
-                  openedDrawerForSettings = true;
+              } else if (settingsWaited > 900) {
+                if (!drawerOpen() && !settingsDrawerOpened) {
+                  if (clickDrawerOpenButton()) {
+                    settingsDrawerOpened = true;
+                    settingsDrawerAt = Date.now();
+                    settingsPhase = 0;
+                    settingsPhaseAt = 0;
+                    blurSoon();
+                    pending = true;
+                  } else {
+                    settingsFailed = true;
+                  }
                 } else {
                   settingsFailed = true;
                 }
-                pending = true;
-              } else if (openedDrawerForSettingsAt !== 0 && Date.now() - openedDrawerForSettingsAt > 600) {
-                settingsFailed = true;
               } else {
                 pending = true;
+              }
+            } else if (settingsPhase === 2 || settingsPhase === 3) {
+              if (settingsWaited > 1000) settingsFailed = true;
+              else pending = true;
+            } else {
+              var menuItem = findSettingsMenuItem();
+              if (menuItem) {
+                menuItem.click();
+                settingsPhase = 2;
+                settingsPhaseAt = Date.now();
+                blurSoon();
+                pending = true;
+              } else {
+                var trigger = findSettingsTrigger(snapshot.settingsLabel);
+                if (trigger && isVisible(trigger)) {
+                  trigger.click();
+                  settingsPhase = 3;
+                  settingsPhaseAt = Date.now();
+                  blurSoon();
+                  pending = true;
+                } else {
+                  var accountTrigger = findAccountMenuTrigger(snapshot.settingsLabel);
+                  if (accountTrigger) {
+                    accountTrigger.click();
+                    settingsPhase = 1;
+                    settingsPhaseAt = Date.now();
+                    blurSoon();
+                    pending = true;
+                  } else if (!drawerOpen() && !settingsDrawerOpened) {
+                    if (clickDrawerOpenButton()) {
+                      settingsDrawerOpened = true;
+                      settingsDrawerAt = Date.now();
+                      blurSoon();
+                    } else {
+                      settingsFailed = true;
+                    }
+                    pending = true;
+                  } else if (settingsDrawerAt !== 0 && Date.now() - settingsDrawerAt > 800) {
+                    settingsFailed = true;
+                  } else {
+                    pending = true;
+                  }
+                }
               }
             }
           }
@@ -768,21 +830,6 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   }
 
   window.__dshGoBack = function () {
-    var modalList = modals();
-    var topModal = modalList.length > 0 ? modalList[modalList.length - 1] : null;
-    // Only treat the pending drawer as the current layer when it is actually
-    // the topmost modal. A settings dialog or a menu portalled above the drawer
-    // must be closed first; otherwise we would navigate underneath it and the
-    // press would look like it did nothing.
-    if (
-      panelBackDrawerPending &&
-      topModal !== null &&
-      topModal.getAttribute('data-shortcut-modal') === 'sidebar'
-    ) {
-      panelBackDrawerPending = false;
-      pendingDrawerSeenOpen = false;
-      return leavePanelDrawerToSession();
-    }
     if (closeTopLayer()) return true;
     if (drawerOpen()) {
       pressEscape(document.body);
@@ -793,7 +840,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     if (panelElement() !== null) {
       if (clickPanelBack()) return true;
       if (closeScheduleDetail()) return true;
-      return openDrawerForPanelBack();
+      if (closePanelToSession()) return true;
     }
     return false;
   };
@@ -801,16 +848,6 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   var lastPosted = '';
   function syncState() {
     var open = drawerOpen();
-    if (panelBackDrawerPending) {
-      if (open) {
-        pendingDrawerSeenOpen = true;
-      } else if (pendingDrawerSeenOpen) {
-        // The drawer was opened by a global-panel root back, then the user
-        // dismissed it (mask tap / swipe / Escape): forget the pending mode.
-        panelBackDrawerPending = false;
-        pendingDrawerSeenOpen = false;
-      }
-    }
     var state = { canBack: canBack(), open: open };
     var key = state.canBack + '|' + state.open;
     if (key === lastPosted) return;
