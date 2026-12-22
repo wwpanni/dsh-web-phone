@@ -4,7 +4,6 @@ import { Sheet } from '@/src/ui/Sheet';
 import { useTheme } from '@/src/theme';
 import {
   checkForUpdate,
-  currentBuild,
   currentVersion,
   downloadUpdate,
   formatBytes,
@@ -29,7 +28,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
   const [downloadedUri, setDownloadedUri] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
 
-  const runCheck = useCallback(async () => {
+  const runCheck = useCallback(async (silent = false) => {
     if (checking) return;
     setChecking(true);
     setError(null);
@@ -39,6 +38,9 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       if (!result || result.tag !== update?.tag) setDownloadedUri(null);
       setChecked(true);
       onHasUpdateChange?.(!!result);
+      if (!silent && !result) {
+        Alert.alert('已是最新版本', '当前已经是最新版本。');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -47,7 +49,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
   }, [checking, onHasUpdateChange, update]);
 
   useEffect(() => {
-    void runCheck();
+    void runCheck(true);
     // Only auto-check once when the sheet opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -115,7 +117,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
         <Text style={[styles.label, { color: colors.muted }]}>当前版本</Text>
         <View style={styles.versionRow}>
           <Text style={[styles.version, { color: colors.text }]}>
-            v{currentVersion()} · Android {currentBuild()}
+            v{currentVersion()}
           </Text>
           {pillText ? (
             <View
@@ -150,7 +152,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       </View>
 
       <Pressable
-        onPress={() => void runCheck()}
+        onPress={() => void runCheck(false)}
         disabled={checking || downloading}
         style={({ pressed }) => [
           styles.primaryButton,
