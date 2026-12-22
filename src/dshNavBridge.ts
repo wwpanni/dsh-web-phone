@@ -20,12 +20,9 @@
  * After closing a layer the bridge blurs focus restored to the trigger button,
  * which suppresses the tooltip bubble (e.g. "打开侧边栏") that appears on focus.
  *
- * Touch gestures (velocity based, home page only):
+ * Touch gesture (velocity based, home page only):
  *  - rightward swipe anywhere on the session home page opens the session
  *    drawer (simulates clicking the sidebar opener);
- *  - leftward swipe closes the drawer only when it is open over the session
- *    home page; drawers opened on non-home pages (plugins, settings, tasks…)
- *    are never closed by a leftward swipe.
  *
  * Refresh support:
  *  - window.__dshPhoneRefresh() stores a snapshot of the visible DSH page
@@ -384,8 +381,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       clickDrawerOpenButton();
       return;
     }
-    // Close: leftward swipe only when the drawer sits over the home page.
-    if (drawerOpen() && isHomeSurface()) closeDrawer();
+    // Leftward swipes do nothing; the drawer closes via toggle/mask only.
   }
 
   function onTouchCancel() {
