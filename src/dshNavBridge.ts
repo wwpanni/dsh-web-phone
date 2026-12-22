@@ -19,6 +19,11 @@
  *
  * After closing a layer the bridge blurs focus restored to the trigger button,
  * which suppresses the tooltip bubble (e.g. "打开侧边栏") that appears on focus.
+ *
+ * Touch gestures:
+ *  - rightward swipe starting 24~80dp from the left edge on the plain session
+ *    page opens the session drawer (simulates clicking the sidebar opener);
+ *  - leftward swipe while the drawer is open closes it.
  */
 export const NAV_BRIDGE_SCRIPT = `(function () {
   if (window.__dshNavBridgeInstalled) return;
@@ -210,6 +215,108 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     })();
     return true;
   }
+
+  // ---- left-edge swipe gestures -------------------------------------------------
+  // 24dp ~ 80dp from the left edge, expressed as a fraction of the viewport width
+  // so mobile mode (390dp) and desktop mode (1024 CSS px scaled) agree closely.
+  var SWIPE_ZONE_START = 0.062;
+  var SWIPE_ZONE_END = 0.205;
+  var SWIPE_MIN_DX = 0.205;
+  var SWIPE_MAX_MS = 600;
+  var swipe = null;
+
+  function editableTarget(target) {
+    if (!target || !target.tagName) return false;
+    var tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') return true;
+    return target.isContentEditable === true;
+  }
+
+  function hasTextSelection() {
+    try {
+      var sel = window.getSelection && window.getSelection();
+      return sel !== null && sel !== undefined && !sel.isCollapsed && String(sel).length > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function openDrawerByGesture() {
+    // Only the drawer-mode opener: in wide mode the toggle would collapse the
+    // already-visible column instead of opening anything.
+    var openers = document.querySelectorAll('[data-sidebar-opener]');
+    for (var i = 0; i < openers.length; i++) {
+      var button = openers[i];
+      if (isVisible(button) && !button.disabled) {
+        button.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function closeDrawerByGesture() {
+    var drawer = document.querySelector(DRAWER_SELECTOR);
+    if (!drawer) return false;
+    pressEscape(drawer);
+    window.setTimeout(function () {
+      if (!drawerOpen()) return;
+      var mask = document.querySelector('[data-sidebar-mask]');
+      if (mask && typeof mask.click === 'function') mask.click();
+    }, 120);
+    blurSoon();
+    return true;
+  }
+
+  function onTouchStart(event) {
+    swipe = null;
+    if (!event.touches || event.touches.length !== 1) return;
+    var target = event.target;
+    if (editableTarget(target)) return;
+    var touch = event.touches[0];
+    swipe = { x: touch.clientX, y: touch.clientY, t: Date.now() };
+  }
+
+  function onTouchEnd(event) {
+    if (swipe === null) return;
+    var start = swipe;
+    swipe = null;
+    if (event.touches && event.touches.length > 0) return;
+    var ended = event.changedTouches && event.changedTouches[0];
+    if (!ended) return;
+    if (Date.now() - start.t > SWIPE_MAX_MS) return;
+    if (hasTextSelection()) return;
+    var dx = ended.clientX - start.x;
+    var dy = ended.clientY - start.y;
+    var width = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (width <= 0) return;
+    var minDx = width * SWIPE_MIN_DX;
+    if (Math.abs(dx) < minDx || Math.abs(dy) > Math.abs(dx) / 2) return;
+    if (dx > 0) {
+      // Open: start inside the 24~80dp left-edge zone; only on the plain session
+      // page (no dialog/menu, no global panel, no right sidebar) to avoid
+      // clashing with selection / horizontal scrolling inside panels.
+      if (start.x < width * SWIPE_ZONE_START || start.x > width * SWIPE_ZONE_END) return;
+      if (drawerOpen() || modals().length > 0) return;
+      if (panelElement() !== null || rightbarPanel() !== null) return;
+      openDrawerByGesture();
+      return;
+    }
+    // Close: leftward swipe while the session drawer is open.
+    if (drawerOpen()) {
+      closeDrawerByGesture();
+    }
+  }
+
+  function onTouchCancel() {
+    swipe = null;
+  }
+
+  try {
+    window.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+    window.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onTouchCancel, { capture: true, passive: true });
+  } catch (e) {}
 
   window.__dshGoBack = function () {
     if (closeTopLayer()) return true;
