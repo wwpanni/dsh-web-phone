@@ -52,13 +52,15 @@ import { LoginSheet } from '@/src/ui/LoginSheet';
 import { MenuSheet } from '@/src/ui/MenuSheet';
 import { PasswordField } from '@/src/ui/PasswordField';
 import { SettingsSheet } from '@/src/ui/SettingsSheet';
+import { AppearanceSheet } from '@/src/ui/AppearanceSheet';
 import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
-type SheetName = 'dock' | 'menu' | 'update' | 'settings' | 'login' | 'connect' | 'add' | 'downloads' | null;
+type SheetName = 'dock' | 'menu' | 'update' | 'settings' | 'appearance' | 'login' | 'connect' | 'add' | 'downloads' | null;
 
 function parentSheet(current: Exclude<SheetName, null>): SheetName {
   switch (current) {
     case 'settings':
+    case 'appearance':
     case 'update':
       return 'menu';
     case 'connect':
@@ -590,6 +592,7 @@ export default function HomeScreen() {
           onClose={() => setSheet(null)}
           bottomInset={imePadding}
           onOpenSettings={() => setSheet('settings')}
+          onOpenAppearance={() => setSheet('appearance')}
           onOpenUpdate={() => setSheet('update')}
           onOpenDownloads={() => setSheet('downloads')}
           onOpenDock={() => setSheet('dock')}
@@ -625,6 +628,10 @@ export default function HomeScreen() {
           onOpenLogin={() => setSheet('login')}
           onLogout={confirmLogout}
         />
+      ) : null}
+
+      {sheet === 'appearance' ? (
+        <AppearanceSheet onClose={() => setSheet('menu')} bottomInset={imePadding} />
       ) : null}
 
       {sheet === 'login' ? (

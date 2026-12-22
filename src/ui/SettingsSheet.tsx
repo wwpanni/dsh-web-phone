@@ -4,7 +4,6 @@ import { Sheet } from '@/src/ui/Sheet';
 import { currentVersion } from '@/src/updater';
 import { useTheme } from '@/src/theme';
 import type { WebAddress } from '@/src/storage';
-import type { ThemeMode } from '@/src/storage';
 
 type SettingsSheetProps = {
   onClose: () => void;
@@ -16,12 +15,6 @@ type SettingsSheetProps = {
   onLogout: () => void;
 };
 
-const MODES: { key: ThemeMode; label: string }[] = [
-  { key: 'system', label: '跟随系统' },
-  { key: 'light', label: '浅色' },
-  { key: 'dark', label: '深色' },
-];
-
 export function SettingsSheet({
   onClose,
   bottomInset,
@@ -31,7 +24,7 @@ export function SettingsSheet({
   onOpenLogin,
   onLogout,
 }: SettingsSheetProps) {
-  const { colors, mode, setMode } = useTheme();
+  const { colors } = useTheme();
 
   return (
     <Sheet
@@ -40,37 +33,6 @@ export function SettingsSheet({
       onClose={onClose}
       bottomInset={bottomInset}
     >
-      <Text style={[styles.sectionLabel, { color: colors.muted }]}>外观</Text>
-      <View
-        style={[
-          styles.segment,
-          { backgroundColor: colors.surface2, borderColor: colors.border },
-        ]}
-      >
-        {MODES.map((item) => {
-          const active = mode === item.key;
-          return (
-            <Pressable
-              key={item.key}
-              onPress={() => setMode(item.key)}
-              style={[
-                styles.segmentItem,
-                active && { backgroundColor: colors.accent },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segmentText,
-                  { color: active ? colors.onAccent : colors.muted },
-                ]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
       <Text style={[styles.sectionLabel, { color: colors.muted }]}>连接</Text>
       <Pressable
         onPress={onOpenConnect}
@@ -159,21 +121,6 @@ export function SettingsSheet({
 
 const styles = StyleSheet.create({
   sectionLabel: { fontSize: 12, marginBottom: 8, marginLeft: 4, marginTop: 4 },
-  segment: {
-    flexDirection: 'row',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 4,
-    marginBottom: 16,
-    gap: 4,
-  },
-  segmentItem: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  segmentText: { fontSize: 13, fontWeight: '600' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',

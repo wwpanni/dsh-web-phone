@@ -11,6 +11,7 @@ type MenuSheetProps = {
   desktopMode: boolean;
   onToggleDesktop: () => void;
   onOpenSettings: () => void;
+  onOpenAppearance: () => void;
   onOpenUpdate: () => void;
   onOpenDownloads: () => void;
   onOpenDock: () => void;
@@ -23,11 +24,13 @@ export function MenuSheet({
   desktopMode,
   onToggleDesktop,
   onOpenSettings,
+  onOpenAppearance,
   onOpenUpdate,
   onOpenDownloads,
   onOpenDock,
 }: MenuSheetProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  const modeLabel = mode === 'system' ? '跟随系统' : mode === 'light' ? '浅色' : '深色';
 
   return (
     <Sheet title="菜单" onClose={onClose} bottomInset={bottomInset}>
@@ -45,7 +48,27 @@ export function MenuSheet({
         <View style={styles.cardText}>
           <Text style={[styles.cardTitle, { color: colors.text }]}>登录管理</Text>
           <Text style={[styles.cardSub, { color: colors.muted }]}>
-            外观、DSH 连接、登录密码
+            DSH 连接、登录密码
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+
+      <Pressable
+        onPress={onOpenAppearance}
+        style={({ pressed }) => [
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
+          <Ionicons name="contrast-outline" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>外观设置</Text>
+          <Text style={[styles.cardSub, { color: colors.muted }]}>
+            深浅色模式 · 当前：{modeLabel}
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
