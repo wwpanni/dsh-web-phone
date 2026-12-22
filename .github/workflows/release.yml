@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -55,10 +57,49 @@ jobs:
           cp "$APK" "dist/dsh-web-phone-latest.apk"
           cp "dist/dsh-web-phone-${TAG}.apk.sha256" "dist/dsh-web-phone-latest.apk.sha256"
 
+      - name: Prepare release notes
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          rm -f dist/release-notes.txt
+          python3 - "$TAG" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          tag = sys.argv[1]
+          changelog = pathlib.Path('CHANGELOG.md')
+          if changelog.exists():
+              text = changelog.read_text(encoding='utf-8')
+              match = re.search(r'^##\s+' + re.escape(tag) + r'(?:\s|\(|$).*$', text, re.M)
+              if match:
+                  rest = text[match.end():]
+                  nxt = re.search(r'^##\s+', rest, re.M)
+                  section = (rest[:nxt.start()] if nxt else rest).strip()
+                  if section:
+                      pathlib.Path('dist/release-notes.txt').write_text(section + '\n', encoding='utf-8')
+          PY
+          if [ ! -s dist/release-notes.txt ]; then
+            PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+            if [ -n "$PREV_TAG" ]; then
+              RANGE="${PREV_TAG}..${TAG}"
+            else
+              RANGE="${TAG}"
+            fi
+            {
+              echo "## 更新内容"
+              echo
+              git log --pretty=format:'- %s' "$RANGE"
+              echo
+            } > dist/release-notes.txt
+          fi
+          echo "Release notes:"
+          cat dist/release-notes.txt
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: dist/release-notes.txt
           files: |
             dist/dsh-web-phone-*.apk
             dist/dsh-web-phone-*.apk.sha256

@@ -63,6 +63,27 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+export function formatReleaseNotes(raw: string | null | undefined): string {
+  const lines = (raw ?? '')
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (/^(\*\*)?Full Changelog(\*\*)?[:\s]/i.test(trimmed)) return false;
+      if (/^https?:\/\/github\.com\/[^\s]+\/compare\/[^\s]+$/i.test(trimmed)) return false;
+      return true;
+    })
+    .map((line) =>
+      line
+        .replace(/^#{1,6}\s+/, '')
+        .replace(/\*\*(.+?)\*\*/g, '$1')
+        .replace(/__(.+?)__/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/^\s*[-*]\s+/, '• '),
+    );
+  const text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return text || '暂无更新说明。';
+}
+
 export async function checkForUpdate(): Promise<AppUpdate | null> {
   const response = await fetch(RELEASE_API, {
     headers: {
@@ -88,7 +109,7 @@ export async function checkForUpdate(): Promise<AppUpdate | null> {
 
   return {
     tag: release.tag_name,
-    notes: release.body?.trim() || '暂无更新说明。',
+    notes: formatReleaseNotes(release.body),
     pageUrl: release.html_url,
     apkUrl: apk.browser_download_url,
     size: apk.size,
