@@ -472,6 +472,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   function captureRefreshSnapshot() {
     var snapshot = {
       ts: Date.now(),
+      nonConversation: false,
       panelLabel: null,
       settingsOpen: false,
       settingsLabel: null,
@@ -508,6 +509,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         }
       }
     } catch (e) {}
+    snapshot.nonConversation = !!(snapshot.panelLabel || snapshot.settingsOpen || snapshot.pluginPkg || snapshot.scheduleTask);
     return snapshot;
   }
 
@@ -518,13 +520,24 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     window.location.reload();
   };
 
+  function finishRestoreMask() {
+    try {
+      var root = document.documentElement;
+      if (root) root.classList.remove('dsh-phone-restoring');
+      var style = document.getElementById('dsh-phone-restoring-style');
+      if (style && style.parentNode) style.parentNode.removeChild(style);
+    } catch (e) {}
+    post({ type: 'DSH_RESTORE_DONE' });
+  }
+
   function restoreRefreshSnapshot() {
     var raw = readStore(REFRESH_SNAPSHOT_KEY);
-    if (!raw) return;
+    if (!raw) { finishRestoreMask(); return; }
     var snapshot = null;
-    try { snapshot = JSON.parse(raw); } catch (e) { removeStore(REFRESH_SNAPSHOT_KEY); return; }
+    try { snapshot = JSON.parse(raw); } catch (e) { removeStore(REFRESH_SNAPSHOT_KEY); finishRestoreMask(); return; }
     if (!snapshot || !snapshot.ts || Date.now() - snapshot.ts > 60000) {
       removeStore(REFRESH_SNAPSHOT_KEY);
+      finishRestoreMask();
       return;
     }
     var deadline = Date.now() + 25000;
@@ -534,6 +547,9 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     var lastScheduleClick = 0;
     var lastSettingsClick = 0;
     var stopped = false;
+    var attemptTimer = 0;
+    var observer = null;
+    var lastAttempt = 0;
 
     function retriable(last) {
       return last === 0 || Date.now() - last > 2000;
@@ -541,13 +557,28 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     function stop() {
       if (stopped) return;
       stopped = true;
-      window.clearInterval(timer);
+      if (attemptTimer) window.clearTimeout(attemptTimer);
+      if (observer) { try { observer.disconnect(); } catch (e) {} }
       removeStore(REFRESH_SNAPSHOT_KEY);
+      finishRestoreMask();
     }
-
-    var timer = window.setInterval(function () {
+    function scheduleAttempt(minDelay) {
+      if (stopped || attemptTimer) return;
+      var wait = Math.max(minDelay || 0, 50 - (Date.now() - lastAttempt));
+      attemptTimer = window.setTimeout(function () {
+        attemptTimer = 0;
+        attempt();
+      }, wait);
+    }
+    function attempt() {
       if (stopped) return;
+      lastAttempt = Date.now();
       if (Date.now() > deadline) { stop(); return; }
+      // A login page has replaced the DSH shell (expired session): do not hide
+      // the login form waiting for the restore target; reveal it immediately.
+      try {
+        if (document.getElementById('token-form') || document.getElementById('token')) { stop(); return; }
+      } catch (e) {}
       var pending = false;
       try {
         if (snapshot.panelLabel) {
@@ -638,7 +669,13 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         }
       } catch (e) {}
       if (!pending) stop();
-    }, 300);
+      else scheduleAttempt(200);
+    }
+    try {
+      observer = new MutationObserver(function () { scheduleAttempt(0); });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+    attempt();
   }
 
   function scheduleAutoNewSession() {
@@ -736,4 +773,46 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   scheduleSync();
   try { restoreRefreshSnapshot(); } catch (e) {}
   try { scheduleAutoNewSession(); } catch (e) {}
+})();`;
+
+/**
+ * Injected at document start (before DSH renders). When the previous page was
+ * a non-conversation page (global panel, plugin detail, schedule detail or
+ * settings dialog) and the app is doing a refresh restore, hide the page body
+ * until NAV_BRIDGE_SCRIPT restores the snapshot, so the default conversation
+ * / new-session screen never flashes. WebView background (App theme color)
+ * shows through in the meantime.
+ */
+export const REFRESH_PRELOAD_SCRIPT = `(function () {
+  try {
+    var raw = null;
+    try { raw = window.sessionStorage.getItem('dsh-phone-refresh-snapshot'); } catch (e) { return; }
+    if (!raw) return;
+    var snapshot = null;
+    try { snapshot = JSON.parse(raw); } catch (e) { return; }
+    if (!snapshot || !snapshot.ts || Date.now() - snapshot.ts > 60000) return;
+    if (!snapshot.nonConversation) return;
+    var STYLE_ID = 'dsh-phone-restoring-style';
+    var STYLE_TEXT = 'html.dsh-phone-restoring body{visibility:hidden !important;}';
+    var root = null;
+    function applyMask() {
+      if (!root && document.documentElement) {
+        root = document.documentElement;
+        root.classList.add('dsh-phone-restoring');
+      }
+      if (document.head && !document.getElementById(STYLE_ID)) {
+        var style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = STYLE_TEXT;
+        document.head.appendChild(style);
+      }
+      return !!(root && document.getElementById(STYLE_ID));
+    }
+    if (!applyMask()) {
+      var timer = window.setInterval(function () {
+        if (applyMask()) window.clearInterval(timer);
+      }, 5);
+      window.setTimeout(function () { window.clearInterval(timer); }, 5000);
+    }
+  } catch (e) {}
 })();`;

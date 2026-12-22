@@ -40,7 +40,7 @@ import { useTheme } from '@/src/theme';
 import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
 import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
-import { NAV_BRIDGE_SCRIPT } from '@/src/dshNavBridge';
+import { NAV_BRIDGE_SCRIPT, REFRESH_PRELOAD_SCRIPT } from '@/src/dshNavBridge';
 import { loginBridgeScript, loginConfigJs } from '@/src/dshLoginBridge';
 import { DESKTOP_UA, DESKTOP_VIEWPORT_SCRIPT } from '@/src/desktopMode';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
@@ -85,6 +85,7 @@ export default function HomeScreen() {
   const nameRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const lastBackRef = useRef(0);
+  const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const launchTokenRef = useRef(`launch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
@@ -141,9 +142,29 @@ export default function HomeScreen() {
     setCanDshBack(false);
     setSheet(null);
     setLoading(true);
+    if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    revealTimerRef.current = setTimeout(() => {
+      revealTimerRef.current = null;
+      setLoading(false);
+    }, 15000);
     webRef.current?.injectJavaScript(
       'window.__dshPhoneRefresh ? window.__dshPhoneRefresh() : window.location.reload(); true;',
     );
+  }, []);
+
+  const clearRevealTimer = useCallback(() => {
+    if (revealTimerRef.current) {
+      clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+  }, []);
+
+  const armRevealFallback = useCallback((delay = 10000) => {
+    if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    revealTimerRef.current = setTimeout(() => {
+      revealTimerRef.current = null;
+      setLoading(false);
+    }, delay);
   }, []);
 
   const currentUrl = current?.url ?? '';
@@ -152,6 +173,8 @@ export default function HomeScreen() {
     if (!ready || !themeReady) return;
     void SplashScreen.hideAsync().catch(() => undefined);
   }, [ready, themeReady]);
+
+  useEffect(() => clearRevealTimer, [clearRevealTimer]);
 
   useEffect(() => {
     if (!current) return;
@@ -383,11 +406,14 @@ export default function HomeScreen() {
         );
       } else if (payload.type === 'DSH_NAV_STATE') {
         setCanDshBack(payload.canBack === true);
+      } else if (payload.type === 'DSH_RESTORE_DONE') {
+        clearRevealTimer();
+        setLoading(false);
       }
     } catch {
       // Ignore non-JSON messages from the page.
     }
-  }, []);
+  }, [clearRevealTimer]);
 
   if (!ready) {
     return (
@@ -476,7 +502,7 @@ export default function HomeScreen() {
           userAgent={desktopMode ? DESKTOP_UA : undefined}
           injectedJavaScriptBeforeContentLoaded={`window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(loginSecret)}${
             desktopMode ? `\n;${DESKTOP_VIEWPORT_SCRIPT}` : ''
-          }`}
+          }\n;${REFRESH_PRELOAD_SCRIPT}`}
           style={[styles.webview, { backgroundColor: colors.web }]}
           javaScriptEnabled
           domStorageEnabled
@@ -485,8 +511,9 @@ export default function HomeScreen() {
           onLoadStart={() => {
             setLoading(true);
             setCanDshBack(false);
+            armRevealFallback(15000);
           }}
-          onLoadEnd={() => setLoading(false)}
+          onLoadEnd={() => armRevealFallback(10000)}
           onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
           onShouldStartLoadWithRequest={handleShouldStart}
           injectedJavaScript={`${DOWNLOAD_HOOK}\n;${NAV_BRIDGE_SCRIPT}`}
