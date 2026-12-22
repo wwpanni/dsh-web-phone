@@ -4,13 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/src/theme';
 
 type BottomBarProps = {
-  onAdjust: () => void;
+  onRefresh: () => void;
   onMenu: () => void;
   hasUpdate: boolean;
   height: number;
 };
 
-export function BottomBar({ onAdjust, onMenu, hasUpdate, height }: BottomBarProps) {
+export function BottomBar({ onRefresh, onMenu, hasUpdate, height }: BottomBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -28,13 +28,13 @@ export function BottomBar({ onAdjust, onMenu, hasUpdate, height }: BottomBarProp
     >
       <Pressable
         style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surface2 }]}
-        onPress={onAdjust}
-        accessibilityLabel="调节"
+        onPress={onRefresh}
+        accessibilityLabel="刷新"
       >
         <View style={styles.iconWrap}>
-          <Ionicons name="resize-outline" size={23} color={colors.muted} />
+          <Ionicons name="refresh-outline" size={23} color={colors.muted} />
         </View>
-        <Text style={[styles.label, { color: colors.muted }]}>调节</Text>
+        <Text style={[styles.label, { color: colors.muted }]}>刷新</Text>
       </Pressable>
       <Pressable
         style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surface2 }]}

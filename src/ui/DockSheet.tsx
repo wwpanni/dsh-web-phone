@@ -27,7 +27,7 @@ export function DockSheet({ onClose, bottomInset, height, onChange }: DockSheetP
 
   return (
     <Sheet
-      title="调节"
+      title="底部栏高度调节"
       subtitle="调整底部常驻栏的高度，网页区域会随之变化"
       onClose={onClose}
       bottomInset={bottomInset}

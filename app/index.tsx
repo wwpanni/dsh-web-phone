@@ -68,6 +68,8 @@ function parentSheet(current: Exclude<SheetName, null>): SheetName {
       return 'settings';
     case 'add':
       return 'connect';
+    case 'dock':
+      return 'menu';
     default:
       return null;
   }
@@ -130,6 +132,13 @@ export default function HomeScreen() {
     setCanGoBack(false);
     setCanDshBack(false);
     setSheet(null);
+  }, []);
+
+  const refreshPage = useCallback(() => {
+    setCanGoBack(false);
+    setCanDshBack(false);
+    setSheet(null);
+    webRef.current?.reload();
   }, []);
 
   const currentUrl = current?.url ?? '';
@@ -478,7 +487,7 @@ export default function HomeScreen() {
         <BottomBar
           hasUpdate={hasUpdate}
           height={dockHeight}
-          onAdjust={() => setSheet('dock')}
+          onRefresh={refreshPage}
           onMenu={() => setSheet('menu')}
         />
       ) : null}
@@ -491,6 +500,7 @@ export default function HomeScreen() {
           onOpenSettings={() => setSheet('settings')}
           onOpenUpdate={() => setSheet('update')}
           onOpenDownloads={() => setSheet('downloads')}
+          onOpenDock={() => setSheet('dock')}
           desktopMode={desktopMode}
           onToggleDesktop={toggleDesktopMode}
         />
@@ -500,7 +510,7 @@ export default function HomeScreen() {
         <DockSheet
           height={dockHeight}
           onChange={changeDockHeight}
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet('menu')}
           bottomInset={imePadding}
         />
       ) : null}

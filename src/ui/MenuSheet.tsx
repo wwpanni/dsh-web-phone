@@ -13,6 +13,7 @@ type MenuSheetProps = {
   onOpenSettings: () => void;
   onOpenUpdate: () => void;
   onOpenDownloads: () => void;
+  onOpenDock: () => void;
 };
 
 export function MenuSheet({
@@ -24,6 +25,7 @@ export function MenuSheet({
   onOpenSettings,
   onOpenUpdate,
   onOpenDownloads,
+  onOpenDock,
 }: MenuSheetProps) {
   const { colors } = useTheme();
 
@@ -85,6 +87,26 @@ export function MenuSheet({
           <Text style={[styles.cardTitle, { color: colors.text }]}>下载记录</Text>
           <Text style={[styles.cardSub, { color: colors.muted }]}>
             查看在 DSH 网页中下载的文件
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+
+      <Pressable
+        onPress={onOpenDock}
+        style={({ pressed }) => [
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
+          <Ionicons name="resize-outline" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>底部栏高度调节</Text>
+          <Text style={[styles.cardSub, { color: colors.muted }]}>
+            调整底部按钮栏的高度
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
