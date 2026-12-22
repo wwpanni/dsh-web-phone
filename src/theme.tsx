@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useColorScheme } from 'react-native';
+import * as SystemUI from 'expo-system-ui';
 import { loadThemeMode, saveThemeMode, type ThemeMode } from './storage';
 
 export type ThemeColors = {
@@ -77,6 +78,7 @@ type ThemeContextValue = {
   mode: ThemeMode;
   scheme: 'light' | 'dark';
   isDark: boolean;
+  ready: boolean;
   colors: ThemeColors;
   setMode: (mode: ThemeMode) => void;
 };
@@ -85,6 +87,7 @@ const ThemeContext = createContext<ThemeContextValue>({
   mode: 'system',
   scheme: 'light',
   isDark: false,
+  ready: false,
   colors: LIGHT_COLORS,
   setMode: () => undefined,
 });
@@ -92,12 +95,16 @@ const ThemeContext = createContext<ThemeContextValue>({
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
   const [mode, setModeState] = useState<ThemeMode>('system');
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let active = true;
     void (async () => {
       const stored = await loadThemeMode();
-      if (active) setModeState(stored);
+      if (active) {
+        setModeState(stored);
+        setReady(true);
+      }
     })();
     return () => {
       active = false;
@@ -116,10 +123,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       mode,
       scheme,
       isDark: scheme === 'dark',
+      ready,
       colors: scheme === 'dark' ? DARK_COLORS : LIGHT_COLORS,
       setMode,
     };
-  }, [mode, setMode, systemScheme]);
+  }, [mode, ready, setMode, systemScheme]);
+
+  useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(value.colors.shell).catch(() => undefined);
+  }, [value.colors.shell]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import * as SplashScreen from 'expo-splash-screen';
 import {
   ActivityIndicator,
   Alert,
@@ -76,10 +77,11 @@ function parentSheet(current: Exclude<SheetName, null>): SheetName {
 }
 
 export default function HomeScreen() {
-  const { colors } = useTheme();
+  const { colors, ready: themeReady } = useTheme();
   const insets = useSafeAreaInsets();
   const { keyboardVisible, imePadding } = useImePadding();
   const webRef = useRef<WebView>(null);
+  const inputRef = useRef<TextInput>(null);
   const nameRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const lastBackRef = useRef(0);
@@ -90,7 +92,7 @@ export default function HomeScreen() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [ready, setReady] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canDshBack, setCanDshBack] = useState(false);
@@ -145,6 +147,22 @@ export default function HomeScreen() {
   }, []);
 
   const currentUrl = current?.url ?? '';
+
+  useEffect(() => {
+    if (!ready || !themeReady) return;
+    void SplashScreen.hideAsync().catch(() => undefined);
+  }, [ready, themeReady]);
+
+  useEffect(() => {
+    if (!current) return;
+    setLoading(true);
+  }, [current?.id, current?.url, desktopMode]);
+
+  useEffect(() => {
+    if (!ready || !themeReady || current) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 300);
+    return () => clearTimeout(timer);
+  }, [current, ready, themeReady]);
 
   useEffect(() => {
     if (!ready || !currentUrl) return;
@@ -373,9 +391,7 @@ export default function HomeScreen() {
 
   if (!ready) {
     return (
-      <View style={[styles.center, { backgroundColor: colors.shell }]}>
-        <ActivityIndicator color={colors.accent} />
-      </View>
+      <View style={[styles.center, { backgroundColor: colors.shell }]} />
     );
   }
 
@@ -393,6 +409,7 @@ export default function HomeScreen() {
             输入你的 DSH Web 地址，连接你的 DSH
           </Text>
           <TextInput
+            ref={inputRef}
             style={[
               styles.setupInput,
               { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
@@ -403,7 +420,6 @@ export default function HomeScreen() {
             onChangeText={setInput}
             autoCapitalize="none"
             autoCorrect={false}
-            autoFocus
             keyboardType="url"
             returnKeyType="next"
             onSubmitEditing={() => nameRef.current?.focus()}
@@ -466,7 +482,6 @@ export default function HomeScreen() {
           domStorageEnabled
           allowsFullscreenVideo
           allowsInlineMediaPlayback
-          startInLoadingState
           onLoadStart={() => {
             setLoading(true);
             setCanDshBack(false);
