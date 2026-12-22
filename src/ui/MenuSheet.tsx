@@ -40,12 +40,12 @@ export function MenuSheet({
         ]}
       >
         <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
-          <Ionicons name="options-outline" size={20} color={colors.accent} />
+          <Ionicons name="key-outline" size={20} color={colors.accent} />
         </View>
         <View style={styles.cardText}>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>设置</Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>登录管理</Text>
           <Text style={[styles.cardSub, { color: colors.muted }]}>
-            外观、DSH 连接、关于
+            外观、DSH 连接、登录密码
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />

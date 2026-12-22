@@ -13,7 +13,7 @@ type SettingsSheetProps = {
   onOpenConnect: () => void;
   hasLoginSecret: boolean;
   onOpenLogin: () => void;
-  onClear: () => void;
+  onLogout: () => void;
 };
 
 const MODES: { key: ThemeMode; label: string }[] = [
@@ -29,12 +29,17 @@ export function SettingsSheet({
   onOpenConnect,
   hasLoginSecret,
   onOpenLogin,
-  onClear,
+  onLogout,
 }: SettingsSheetProps) {
   const { colors, mode, setMode } = useTheme();
 
   return (
-    <Sheet title="设置" onClose={onClose} bottomInset={bottomInset}>
+    <Sheet
+      title="登录管理"
+      subtitle="管理 DSH 连接、自动登录密码与退出登录"
+      onClose={onClose}
+      bottomInset={bottomInset}
+    >
       <Text style={[styles.sectionLabel, { color: colors.muted }]}>外观</Text>
       <View
         style={[
@@ -136,14 +141,14 @@ export function SettingsSheet({
       </View>
 
       <Pressable
-        onPress={onClear}
+        onPress={onLogout}
         style={({ pressed }) => [
           styles.dangerCard,
           { borderColor: 'rgba(248, 113, 113, 0.35)', backgroundColor: 'rgba(248, 113, 113, 0.10)' },
           pressed && { opacity: 0.85 },
         ]}
       >
-        <Text style={[styles.dangerText, { color: colors.danger }]}>清空本机地址本</Text>
+        <Text style={[styles.dangerText, { color: colors.danger }]}>退出登录</Text>
         <Ionicons name="chevron-forward" size={18} color={colors.danger} />
       </Pressable>
 

@@ -17,7 +17,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import {
-  clearAll as clearAllAddresses,
   clearLoginSecret,
   DOCK_DEFAULT,
   loadAddresses,
@@ -40,6 +39,7 @@ import { useTheme } from '@/src/theme';
 import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
 import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
+import { clearDshCookies } from '@/modules/dsh-session';
 import { NAV_BRIDGE_SCRIPT, REFRESH_PRELOAD_SCRIPT } from '@/src/dshNavBridge';
 import { loginBridgeScript, loginConfigJs } from '@/src/dshLoginBridge';
 import { DESKTOP_UA, DESKTOP_VIEWPORT_SCRIPT } from '@/src/desktopMode';
@@ -107,6 +107,7 @@ export default function HomeScreen() {
   const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
   const [desktopMode, setDesktopMode] = useState(false);
   const [loginSecret, setLoginSecret] = useState<LoginSecret | null>(null);
+  const [logoutSeq, setLogoutSeq] = useState(0);
 
   useEffect(() => {
     void (async () => {
@@ -350,31 +351,34 @@ export default function HomeScreen() {
     [addresses, persist],
   );
 
-  const confirmClear = useCallback(() => {
-    Alert.alert('清空地址本', '这会删除本机保存的所有 DSH 地址，确定继续吗？', [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '确定清空',
-        style: 'destructive',
-        onPress: () => {
-          void Promise.all([
-            clearAllAddresses(),
-            ...addresses.map((item) => clearLoginSecret(item.id)),
-          ]).then(() => {
-            setAddresses([]);
-            setCurrent(null);
-            setInput('');
-            setName('');
-            setPassword('');
-            setSheet(null);
-            setCanGoBack(false);
-            setCanDshBack(false);
-            setLoginSecret(null);
-          });
+  const confirmLogout = useCallback(() => {
+    if (!current) return;
+    const target = current;
+    Alert.alert(
+      '退出登录',
+      '会退出当前 DSH 地址的登录状态，并清除本机保存的自动登录密码；已保存的地址不会删除。',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '退出登录',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              await clearDshCookies(target.url).catch(() => false);
+              await clearLoginSecret(target.id).catch(() => undefined);
+              setLoginSecret(null);
+              setSheet(null);
+              setLoading(true);
+              setCanGoBack(false);
+              setCanDshBack(false);
+              armRevealFallback(15000);
+              setLogoutSeq((value) => value + 1);
+            })();
+          },
         },
-      },
-    ]);
-  }, [addresses]);
+      ],
+    );
+  }, [current, armRevealFallback]);
 
   const saveLogin = useCallback(
     async (password: string | null, username: string) => {
@@ -533,7 +537,7 @@ export default function HomeScreen() {
       <View style={{ height: insets.top }} />
       <View style={[styles.webContainer, { backgroundColor: colors.web }]}>
         <WebView
-          key={`${current.id}|${current.url}|${desktopMode ? 'desktop' : 'mobile'}`}
+          key={`${current.id}|${current.url}|${desktopMode ? 'desktop' : 'mobile'}|${logoutSeq}`}
           ref={webRef}
           source={{ uri: current.url }}
           userAgent={desktopMode ? DESKTOP_UA : undefined}
@@ -613,7 +617,7 @@ export default function HomeScreen() {
           onOpenConnect={() => setSheet('connect')}
           hasLoginSecret={loginSecret !== null}
           onOpenLogin={() => setSheet('login')}
-          onClear={confirmClear}
+          onLogout={confirmLogout}
         />
       ) : null}
 
