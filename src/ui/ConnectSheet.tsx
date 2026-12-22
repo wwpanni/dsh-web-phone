@@ -28,7 +28,7 @@ export function ConnectSheet({
   return (
     <Sheet
       title="DSH 连接"
-      subtitle="选择要连接的 DSH 地址（局域网 / Lucky 反向代理）"
+      subtitle="选择要连接的 DSH 地址（局域网 / 公网 / 反向代理）"
       onClose={onClose}
       bottomInset={bottomInset}
     >

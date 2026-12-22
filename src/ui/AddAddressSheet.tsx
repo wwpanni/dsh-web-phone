@@ -92,7 +92,7 @@ export function AddAddressSheet({ onClose, bottomInset, onSave }: AddAddressShee
       </Pressable>
       <View style={styles.hintRow}>
         <Text style={[styles.hint, { color: colors.muted }]}>
-          支持局域网 http:// 与 Lucky 反向代理 https://
+          支持局域网 / 公网 / 反向代理（http:// 或 https://）
         </Text>
       </View>
     </Sheet>

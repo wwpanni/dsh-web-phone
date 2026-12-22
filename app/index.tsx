@@ -522,7 +522,7 @@ export default function HomeScreen() {
             <Text style={[styles.primaryButtonText, { color: colors.onAccent }]}>保存并连接</Text>
           </Pressable>
           <Text style={[styles.setupHint, { color: colors.muted }]}>
-            支持局域网 http:// 与 Lucky 反向代理 https://
+            支持局域网 / 公网 / 反向代理（http:// 或 https://）
           </Text>
         </ScrollView>
       </View>
