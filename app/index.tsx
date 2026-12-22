@@ -17,17 +17,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import {
   clearAll as clearAllAddresses,
+  clearLoginSecret,
   DOCK_DEFAULT,
   loadAddresses,
   loadDesktopMode,
   loadDockHeight,
+  loadLoginSecret,
   loadSelectedId,
   makeId,
+  normalizeLoginSecretInput,
   normalizeUrl,
   saveAddresses,
   saveDesktopMode,
   saveDockHeight,
+  saveLoginSecret,
   saveSelectedId,
+  type LoginSecret,
   type WebAddress,
 } from '@/src/storage';
 import { useTheme } from '@/src/theme';
@@ -35,17 +40,19 @@ import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
 import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
 import { NAV_BRIDGE_SCRIPT } from '@/src/dshNavBridge';
+import { loginBridgeScript, loginConfigJs } from '@/src/dshLoginBridge';
 import { DESKTOP_UA, DESKTOP_VIEWPORT_SCRIPT } from '@/src/desktopMode';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
 import { DockSheet } from '@/src/ui/DockSheet';
 import { DownloadsSheet } from '@/src/ui/DownloadsSheet';
+import { LoginSheet } from '@/src/ui/LoginSheet';
 import { MenuSheet } from '@/src/ui/MenuSheet';
 import { SettingsSheet } from '@/src/ui/SettingsSheet';
 import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
-type SheetName = 'dock' | 'menu' | 'update' | 'settings' | 'connect' | 'add' | 'downloads' | null;
+type SheetName = 'dock' | 'menu' | 'update' | 'settings' | 'login' | 'connect' | 'add' | 'downloads' | null;
 
 function parentSheet(current: Exclude<SheetName, null>): SheetName {
   switch (current) {
@@ -56,6 +63,8 @@ function parentSheet(current: Exclude<SheetName, null>): SheetName {
       return 'settings';
     case 'downloads':
       return 'menu';
+    case 'login':
+      return 'settings';
     case 'add':
       return 'connect';
     default:
@@ -82,6 +91,7 @@ export default function HomeScreen() {
   const [hasUpdate, setHasUpdate] = useState(false);
   const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
   const [desktopMode, setDesktopMode] = useState(false);
+  const [loginSecret, setLoginSecret] = useState<LoginSecret | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -92,11 +102,13 @@ export default function HomeScreen() {
         loadDesktopMode(),
       ]);
       const found = list.find((item) => item.id === selectedId) ?? list[0] ?? null;
+      const savedSecret = found ? await loadLoginSecret(found.id) : null;
       setAddresses(list);
       setCurrent(found);
       setInput(found?.url ?? '');
       setDockHeight(savedDock);
       setDesktopMode(savedDesktop);
+      setLoginSecret(savedSecret);
       setReady(true);
     })();
   }, []);
@@ -172,6 +184,8 @@ export default function HomeScreen() {
     setInput(selected.url);
     setLoading(true);
     setCanGoBack(false);
+    const savedSecret = await loadLoginSecret(selected.id);
+    setLoginSecret(savedSecret);
     await Promise.all([saveAddresses(list), saveSelectedId(selected.id)]);
   }, []);
 
@@ -204,6 +218,7 @@ export default function HomeScreen() {
     setCanDshBack(false);
     setSheet(null);
     await saveSelectedId(item.id);
+    setLoginSecret(await loadLoginSecret(item.id));
   }, []);
 
   const removeAddress = useCallback(
@@ -211,11 +226,14 @@ export default function HomeScreen() {
       const next = addresses.filter((item) => item.id !== id);
       setAddresses(next);
       await saveAddresses(next);
+      await clearLoginSecret(id);
       if (current?.id === id) {
         const fallback = next[0] ?? null;
         setCurrent(fallback);
         setInput(fallback?.url ?? '');
         setSheet(null);
+        setCanDshBack(false);
+        setLoginSecret(fallback ? await loadLoginSecret(fallback.id) : null);
         if (fallback) await saveSelectedId(fallback.id);
       }
     },
@@ -244,7 +262,10 @@ export default function HomeScreen() {
         text: '确定清空',
         style: 'destructive',
         onPress: () => {
-          void clearAllAddresses().then(() => {
+          void Promise.all([
+            clearAllAddresses(),
+            ...addresses.map((item) => clearLoginSecret(item.id)),
+          ]).then(() => {
             setAddresses([]);
             setCurrent(null);
             setInput('');
@@ -252,11 +273,45 @@ export default function HomeScreen() {
             setSheet(null);
             setCanGoBack(false);
             setCanDshBack(false);
+            setLoginSecret(null);
           });
         },
       },
     ]);
-  }, []);
+  }, [addresses]);
+
+  const saveLogin = useCallback(
+    async (password: string | null, username: string) => {
+      if (!current) return;
+      const trimmedUsername = username.trim();
+      let secret: LoginSecret;
+      if (password === null) {
+        if (!loginSecret) return;
+        secret = {
+          password: loginSecret.password,
+          username: trimmedUsername || undefined,
+        };
+      } else {
+        secret = {
+          password: normalizeLoginSecretInput(password),
+          username: trimmedUsername || undefined,
+        };
+      }
+      await saveLoginSecret(current.id, secret);
+      setLoginSecret(secret);
+      setSheet('settings');
+      webRef.current?.injectJavaScript(loginConfigJs(secret));
+    },
+    [current, loginSecret],
+  );
+
+  const clearLogin = useCallback(async () => {
+    if (!current) return;
+    await clearLoginSecret(current.id);
+    setLoginSecret(null);
+    setSheet('settings');
+    webRef.current?.injectJavaScript(loginConfigJs(null));
+  }, [current]);
 
   const handleShouldStart = useCallback((request: WebViewNavigation) => {
     const url = request.url;
@@ -368,7 +423,9 @@ export default function HomeScreen() {
           ref={webRef}
           source={{ uri: current.url }}
           userAgent={desktopMode ? DESKTOP_UA : undefined}
-          injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
+          injectedJavaScriptBeforeContentLoaded={`${loginBridgeScript(loginSecret)}${
+            desktopMode ? `\n;${DESKTOP_VIEWPORT_SCRIPT}` : ''
+          }`}
           style={[styles.webview, { backgroundColor: colors.web }]}
           javaScriptEnabled
           domStorageEnabled
@@ -439,7 +496,20 @@ export default function HomeScreen() {
           onClose={() => setSheet('menu')}
           bottomInset={imePadding}
           onOpenConnect={() => setSheet('connect')}
+          hasLoginSecret={loginSecret !== null}
+          onOpenLogin={() => setSheet('login')}
           onClear={confirmClear}
+        />
+      ) : null}
+
+      {sheet === 'login' ? (
+        <LoginSheet
+          onClose={() => setSheet('settings')}
+          bottomInset={imePadding}
+          saved={loginSecret !== null}
+          savedUsername={loginSecret?.username}
+          onSave={(password, username) => void saveLogin(password, username)}
+          onClear={() => void clearLogin()}
         />
       ) : null}
 

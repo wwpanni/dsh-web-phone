@@ -11,6 +11,8 @@ type SettingsSheetProps = {
   bottomInset?: number;
   current: WebAddress | null;
   onOpenConnect: () => void;
+  hasLoginSecret: boolean;
+  onOpenLogin: () => void;
   onClear: () => void;
 };
 
@@ -25,6 +27,8 @@ export function SettingsSheet({
   bottomInset,
   current,
   onOpenConnect,
+  hasLoginSecret,
+  onOpenLogin,
   onClear,
 }: SettingsSheetProps) {
   const { colors, mode, setMode } = useTheme();
@@ -85,6 +89,32 @@ export function SettingsSheet({
 
       <Text style={[styles.help, { color: colors.muted }]}>
         切换、添加或移除已保存的 DSH 地址
+      </Text>
+
+      <Text style={[styles.sectionLabel, { color: colors.muted }]}>自动登录</Text>
+      <Pressable
+        onPress={onOpenLogin}
+        style={({ pressed }) => [
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>
+          <Ionicons name="key-outline" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>登录密码</Text>
+          <Text style={[styles.cardSub, { color: hasLoginSecret ? colors.accent : colors.muted }]}>
+            {hasLoginSecret
+              ? '已保存（仅本机）· 登录过期时自动登录'
+              : '未保存 · 登录过期时需要手动登录'}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+      <Text style={[styles.help, { color: colors.muted }]}>
+        密码只保存在本机，不会上传到云端
       </Text>
 
       <View

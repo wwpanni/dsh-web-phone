@@ -4,11 +4,13 @@
  * Gives the Android back key a structured understanding of what is "one level
  * back" inside the DSH single page app:
  *  1. any DSH modal layer / popup menu / sidebar drawer → dispatch Escape
- *  2. DSH global panel (plugin manager, schedule, ...):
+ *  2. the session's right sidebar (mobile "开始" guide page, tools panel) →
+ *     click its collapse control
+ *  3. DSH global panel (plugin manager, schedule, ...):
  *       a. plugin manager detail/list headers → click their own back button
  *       b. schedule task detail → Escape on the detail aside
  *       c. otherwise → open the sidebar drawer and click the current session
- *  3. no DSH layer → report canBack=false so the app falls back to webview
+ *  4. no DSH layer → report canBack=false so the app falls back to webview
  *     history / double-back exit.
  *
  * After closing a layer the bridge blurs focus restored to the trigger button,
@@ -23,6 +25,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   var PANEL_SELECTOR = '[data-global-panel]';
   var PLUGIN_PANEL_SELECTOR = '[data-plugin-panel]';
   var PANEL_BACK_SELECTOR = '[data-window-drag] > button';
+  var RIGHTBAR_OPEN_SELECTOR = '[data-sidebar-right-panel][data-sidebar-right-open]';
 
   function isVisible(el) {
     if (!el || !el.getClientRects) return false;
@@ -54,9 +57,18 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return document.querySelector(PANEL_SELECTOR);
   }
 
+  function rightbarPanel() {
+    var nodes = document.querySelectorAll(RIGHTBAR_OPEN_SELECTOR);
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      if (isVisible(nodes[i])) return nodes[i];
+    }
+    return null;
+  }
+
   function canBack() {
     if (modals().length > 0) return true;
     if (drawerOpen()) return true;
+    if (rightbarPanel() !== null) return true;
     return panelElement() !== null;
   }
 
@@ -139,6 +151,16 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return true;
   }
 
+  function closeRightbar() {
+    var panel = rightbarPanel();
+    if (!panel) return false;
+    var toggle = panel.querySelector('[data-sidebar-right-toggle]');
+    if (!toggle || !isVisible(toggle) || toggle.disabled) return false;
+    toggle.click();
+    blurSoon();
+    return true;
+  }
+
   function openSessionFromPanel() {
     var toggle = document.querySelector('[data-sidebar-toggle]') || document.querySelector('[data-sidebar-opener]');
     if (!toggle) return false;
@@ -177,6 +199,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       blurSoon();
       return true;
     }
+    if (closeRightbar()) return true;
     if (panelElement() !== null) {
       if (clickPanelBack()) return true;
       if (closeScheduleDetail()) return true;
@@ -210,7 +233,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-modal', 'role', 'data-global-panel', 'data-shortcut-modal', 'data-menu-popup', 'hidden'],
+      attributeFilter: ['aria-modal', 'role', 'data-global-panel', 'data-shortcut-modal', 'data-menu-popup', 'data-sidebar-right-open', 'hidden'],
     });
   } catch (e) {}
 
