@@ -9,3 +9,5 @@ ios/
 .npm-cache/
 signing/*.jks
 signing/*.keystore
+signing/*.p12
+signing/.secrets/

@@ -111,9 +111,9 @@ npx expo prebuild --platform android --clean
 
 ## 签名与更新
 
-`signing/dsh-remote.p12` 是社区构建固定签名密钥（PKCS#12，别名 `dshremote`，口令 `dshremote123`）。每次 Release 都用同一把密钥，因此后续版本可以直接覆盖安装。详见 `signing/README.md`。
+APK 签名密钥从 v1.3.14 起不再保存在仓库中，改为通过 GitHub Actions Secrets 提供（`SIGNING_KEYSTORE_BASE64`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`），详见 `signing/README.md`。
 
-如需自己分发，请替换密钥并修改 `.github/workflows/release.yml` 中的口令，或改用 GitHub Secrets。
+由于签名更换，v1.3.13 及更早版本无法直接覆盖安装 v1.3.14 及后续版本，请先卸载旧版（会清除 App 本机的地址与自动登录密码）后再安装新版。
 
 ## 特别说明
 
