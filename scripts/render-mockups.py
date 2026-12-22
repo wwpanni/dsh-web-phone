@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Render UI mockups for DSH Web Phone v1.0.4 redesign.
+"""Render UI mockups for DSH Web Phone (current UI).
 
-Requires Pillow (python3 -m pip install --target /tmp/pylibs pillow).
+Requires Pillow (python3 -m pip install --target /tmp/pylibs pillow) and
+NotoSansSC font at /tmp/fonts/NotoSansSC.ttf.
 Outputs PNG files under docs/mockups/.
 """
 import os
@@ -16,49 +17,24 @@ os.makedirs(OUT, exist_ok=True)
 
 FONT_PATH = "/tmp/fonts/NotoSansSC.ttf"
 W, H = 750, 1624
+BAR_TOP = 1490
+SHEET_H = H - 46
 
 DARK = dict(
-    shell="#0E1014",
-    web="#161617",
-    card="#2B2B2E",
-    card_border="#3A3A3F",
-    surface="#1C1F26",
-    surface2="#252A34",
-    border="#2D323D",
-    text="#F2F4F8",
-    muted="#98A1B0",
-    accent="#7C6BFF",
-    accent2="#3B82F6",
-    dock="#181B21",
-    dock_border="#2B303A",
-    sheet="#15171C",
-    green="#34D399",
-    danger="#F87171",
-    dim=(0, 0, 0, 110),
-    web_text="#F4F4F5",
-    web_muted="#A1A1AA",
+    shell="#0E1014", web="#151517", card="#2B2B2E", card_border="#3A3A3F",
+    surface="#1C1F26", surface2="#252A34", border="#2D323D",
+    text="#F2F4F8", muted="#98A1B0", accent="#7C6BFF", accent2="#3B82F6",
+    bar="#181B21", bar_border="#2B303A", sheet="#15171C",
+    green="#34D399", danger="#F87171", dim=(0, 0, 0, 110),
+    web_text="#F4F4F5", web_muted="#A1A1AA", web_card="#1F2023",
 )
-
 LIGHT = dict(
-    shell="#F2F3F6",
-    web="#F7F7F9",
-    card="#FFFFFF",
-    card_border="#E4E4E7",
-    surface="#FFFFFF",
-    surface2="#EEF0F5",
-    border="#E2E5EC",
-    text="#15171B",
-    muted="#6D7584",
-    accent="#5B5BF0",
-    accent2="#2563EB",
-    dock="#FFFFFF",
-    dock_border="#E2E5EC",
-    sheet="#FFFFFF",
-    green="#059669",
-    danger="#DC2626",
-    dim=(0, 0, 0, 70),
-    web_text="#18181B",
-    web_muted="#71717A",
+    shell="#F2F3F6", web="#FFFFFF", card="#FFFFFF", card_border="#E4E4E7",
+    surface="#FFFFFF", surface2="#EEF0F5", border="#E2E5EC",
+    text="#15171B", muted="#6D7584", accent="#5B5BF0", accent2="#2563EB",
+    bar="#FFFFFF", bar_border="#E2E5EC", sheet="#FFFFFF",
+    green="#059669", danger="#DC2626", dim=(0, 0, 0, 70),
+    web_text="#18181B", web_muted="#71717A", web_card="#FFFFFF",
 )
 
 _font_cache = {}
@@ -82,19 +58,11 @@ def rgb(hexstr, a=None):
     return (r, g, b) if a is None else (r, g, b, a)
 
 
-def text(d, xy, s, size, fill, anchor="la", bold=False, spacing=None):
-    kw = {}
-    if spacing is not None:
-        kw["spacing"] = spacing
-    d.text(xy, s, font=font(size, bold), fill=fill, anchor=anchor, **kw)
-
-
-def tw(d, s, size, bold=False):
-    return d.textlength(s, font=font(size, bold))
+def text(d, xy, s, size, fill, anchor="la", bold=False):
+    d.text(xy, s, font=font(size, bold), fill=fill, anchor=anchor)
 
 
 def blend(img, fn):
-    """Draw translucent shapes on a temporary layer and alpha-composite."""
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     fn(ImageDraw.Draw(layer))
     img.alpha_composite(layer)
@@ -104,134 +72,102 @@ def rrect(d, box, radius, fill=None, outline=None, width=1):
     d.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
 
 
-def shadow(base, box, radius, blur=16, dy=10, alpha=110, spread=0):
-    """Add a soft drop shadow under a rounded rect onto RGBA base image."""
+def shadow(base, box, radius, blur=16, dy=10, alpha=110):
     layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    ld = ImageDraw.Draw(layer)
-    b = (box[0] - spread, box[1] - spread + dy, box[2] + spread, box[3] + spread + dy)
-    ld.rounded_rectangle(b, radius=radius + spread, fill=(0, 0, 0, alpha))
-    layer = layer.filter(ImageFilter.GaussianBlur(blur))
-    base.alpha_composite(layer)
+    ImageDraw.Draw(layer).rounded_rectangle(
+        (box[0], box[1] + dy, box[2], box[3] + dy), radius=radius, fill=(0, 0, 0, alpha)
+    )
+    base.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
 
 
-def gradient_rrect(base, box, radius, c1, c2, vertical=False):
+def grad_rrect(base, box, radius, c1, c2):
     w, h = box[2] - box[0], box[3] - box[1]
-    grad = Image.new("RGBA", (w, h))
+    grad = Image.new("RGBA", (w * 2, 1))
     gd = ImageDraw.Draw(grad)
-    for i in range(h if vertical else w):
-        t = i / max(1, (h if vertical else w) - 1)
-        col = tuple(int(c1[k] + (c2[k] - c1[k]) * t) for k in range(3)) + (255,)
-        if vertical:
-            gd.line([(0, i), (w, i)], fill=col)
-        else:
-            gd.line([(i, 0), (i, h)], fill=col)
+    for x in range(w * 2):
+        t = x / (w * 2 - 1)
+        gd.point((x, 0), fill=tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3)) + (255,))
+    grad = grad.resize((w, h))
     mask = Image.new("L", (w, h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=radius, fill=255)
     base.paste(grad, (box[0], box[1]), mask)
 
 
-def gradient_circle(base, cx, cy, r, c1, c2):
-    size = r * 2
-    grad = Image.new("RGBA", (size, size))
-    gd = ImageDraw.Draw(grad)
-    for y in range(size):
-        t = y / max(1, size - 1)
-        col = tuple(int(c1[k] + (c2[k] - c1[k]) * t) for k in range(3)) + (255,)
-        gd.line([(0, y), (size, y)], fill=col)
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
-    base.paste(grad, (cx - r, cy - r), mask)
-
-
 def check_mark(d, cx, cy, size, color, width=3):
-    d.line(
-        [(cx - size * 0.45, cy), (cx - size * 0.1, cy + size * 0.35), (cx + size * 0.5, cy - size * 0.35)],
-        fill=color,
-        width=width,
-        joint="curve",
-    )
+    d.line([(cx - size * 0.45, cy), (cx - size * 0.1, cy + size * 0.38), (cx + size * 0.48, cy - size * 0.42)],
+           fill=color, width=width, joint="curve")
 
 
-def draw_status_bar(d, img, p, dark):
-    """Status bar on themed shell background; returns nothing."""
+def draw_status_bar(d, p):
     d.rectangle((0, 0, W, 66), fill=rgb(p["shell"]))
     text(d, (40, 34), "23:10", 27, rgb(p["text"]), anchor="lm", bold=True)
-    # signal bars
     bx = W - 196
     for i in range(4):
         h = 8 + i * 5
         d.rounded_rectangle((bx + i * 11, 48 - h, bx + i * 11 + 7, 48), radius=3, fill=rgb(p["text"]))
-    # wifi arcs
     wx, wy = W - 130, 48
     for r in (22, 14, 7):
         d.arc((wx - r, wy - r - 6, wx + r, wy + r - 6), start=225, end=315, fill=rgb(p["text"]), width=4)
-    # battery
     tx, ty, tw_, th = W - 100, 31, 52, 28
     d.rounded_rectangle((tx, ty, tx + tw_, ty + th), radius=8, outline=rgb(p["text"]), width=3)
     d.rounded_rectangle((tx + tw_ + 2, ty + 8, tx + tw_ + 8, ty + th - 8), radius=3, fill=rgb(p["text"]))
     d.rounded_rectangle((tx + 5, ty + 5, tx + 5 + int((tw_ - 10) * 0.93), ty + th - 5), radius=4, fill=rgb(p["text"]))
-    text(d, (tx - 10, 46), "93", 20, rgb(p["text"]), anchor="rm", bold=True)
 
 
 def draw_dsh_web(d, img, p, dark):
-    """Mock of the DSH web page inside the WebView."""
-    web_bg = rgb(p["web"])
-    d.rectangle((0, 66, W, 1480), fill=web_bg)
-    fg = rgb(p["web_text"])
-    muted = rgb(p["web_muted"])
-    card = rgb(p["card"])
-    card_border = rgb(p["card_border"])
+    d.rectangle((0, 66, W, BAR_TOP), fill=rgb(p["web"]))
+    fg, muted = rgb(p["web_text"]), rgb(p["web_muted"])
+    card = rgb(p["web_card"])
+    card_border = rgb(p["card_border"]) if dark else rgb("#E8E8EA")
 
-    # top-left / top-right subtle buttons like in DSH page
-    rrect(d, (36, 96, 82, 142), 12, outline=muted, width=3)
-    d.line([(47, 106), (47, 132)], fill=muted, width=3)
-    d.line([(36, 126), (62, 126)], fill=muted, width=3)
-    rrect(d, (W - 82, 96, W - 36, 142), 12, outline=muted, width=3)
-    d.line([(W - 47, 106), (W - 47, 132)], fill=muted, width=3)
-    d.line([(W - 62, 126), (W - 36, 126)], fill=muted, width=3)
+    # top-left sidebar toggle / top-right right-panel toggle
+    for x0, mode in ((36, "left"), (W - 82, "right")):
+        rrect(d, (x0, 96, x0 + 46, 142), 12, outline=muted, width=3)
+        d.line([(x0 + 12, 108), (x0 + 34, 108)], fill=muted, width=3)
+        d.line([(x0 + 12, 120), (x0 + 34, 120)], fill=muted, width=3)
+        d.line([(x0 + 12, 132), (x0 + 26, 132)], fill=muted, width=3)
 
-    # logo + title + badge
-    cy = 560
-    gradient_rrect(img, (W // 2 - 178, cy - 26, W // 2 - 130, cy + 22), 14, rgb(p["accent"]), rgb(p["accent2"]))
-    text(d, (W // 2 - 154, cy), "D", 30, (255, 255, 255), anchor="mm", bold=True)
+    cy = 520
+    grad_rrect(img, (W // 2 - 180, cy - 26, W // 2 - 132, cy + 22), 14, rgb(p["accent"]), rgb(p["accent2"]))
+    d = ImageDraw.Draw(img)
+    text(d, (W // 2 - 156, cy), "D", 30, (255, 255, 255), anchor="mm", bold=True)
     text(d, (W // 2 - 118, cy + 2), "探索未至之境", 44, fg, anchor="lm", bold=True)
-    badge_x = W // 2 + 172
-    rrect(d, (badge_x, cy - 18, badge_x + 96, cy + 20), 19, fill=rgb(p["surface2"]))
-    text(d, (badge_x + 48, cy + 1), "预览版", 21, fg, anchor="mm")
+    bx = W // 2 + 172
+    rrect(d, (bx, cy - 18, bx + 96, cy + 20), 19, fill=rgb(p["surface2"]))
+    text(d, (bx + 48, cy + 1), "预览版", 21, fg, anchor="mm")
 
-    # mode row
-    my = 650
-    text(d, (36, my), "默认  ∨      标准模式  ∨", 24, fg, anchor="lm")
+    text(d, (36, 620), "默认  ∨      标准模式  ∨", 24, fg, anchor="lm")
 
-    # input card
-    box = (32, 720, W - 32, 980)
+    box = (32, 690, W - 32, 950)
     if not dark:
         shadow(img, box, 26, blur=16, dy=6, alpha=40)
     d = ImageDraw.Draw(img)
     rrect(d, box, 26, fill=card, outline=card_border, width=2)
-    text(d, (60, 760), "描述你想要构建的内容，/ 调用指令，@ 文件或", 22, muted, anchor="lm")
-    text(d, (60, 796), "对话", 22, muted, anchor="lm")
-    # row inside input card
-    dy = 886
+    text(d, (60, 732), "描述你想要构建的内容，/ 调用指令，@ 文件或", 22, muted, anchor="lm")
+    text(d, (60, 768), "对话", 22, muted, anchor="lm")
+    dy = 876
     d.ellipse((56, dy - 24, 104, dy + 24), outline=muted, width=3)
     d.line([(72, dy), (88, dy)], fill=muted, width=3)
     d.line([(80, dy - 8), (80, dy + 8)], fill=muted, width=3)
-    # shield-ish chip
     d.rounded_rectangle((122, dy - 14, 158, dy + 14), radius=6, outline=muted, width=3)
     text(d, (176, dy), "∨", 22, muted, anchor="lm")
-    text(d, (250, dy), "Hy4 flash · x0.03", 22, fg, anchor="lm")
-    text(d, (450, dy), "High  ∨", 22, muted, anchor="lm")
-    # send button
+    text(d, (226, dy), "DeepSeek 模型 · 默认", 22, fg, anchor="lm")
+    text(d, (462, dy), "High  ∨", 22, muted, anchor="lm")
     gx = W - 100
-    gradient_circle(img, gx, dy, 30, rgb(p["accent2"]), rgb(p["accent"]))
-    d = ImageDraw.Draw(img)
+    d.ellipse((gx - 30, dy - 30, gx + 30, dy + 30), fill=rgb(p["accent2"]))
     d.line([(gx, dy + 10), (gx, dy - 10)], fill=(255, 255, 255), width=3)
     d.line([(gx - 8, dy - 1), (gx, dy - 10), (gx + 8, dy - 1)], fill=(255, 255, 255), width=3)
 
 
-def icon_home(d, cx, cy, color):
-    d.line([(cx - 13, cy - 2), (cx, cy - 13), (cx + 13, cy - 2)], fill=color, width=4, joint="curve")
-    rrect(d, (cx - 9, cy - 2, cx + 9, cy + 12), 3, outline=color, width=4)
+def icon_refresh(d, cx, cy, color):
+    d.arc((cx - 13, cy - 13, cx + 13, cy + 13), start=40, end=330, fill=color, width=4)
+    d.line([(cx + 6, cy - 13), (cx + 12, cy - 8)], fill=color, width=4)
+    d.line([(cx + 6, cy - 13), (cx + 7, cy - 6)], fill=color, width=4)
+
+
+def icon_menu(d, cx, cy, color):
+    for yy in (-9, 0, 9):
+        d.line([(cx - 13, cy + yy), (cx + 13, cy + yy)], fill=color, width=4)
 
 
 def icon_globe(d, cx, cy, color):
@@ -240,54 +176,74 @@ def icon_globe(d, cx, cy, color):
     d.line([(cx - 12, cy), (cx + 12, cy)], fill=color, width=3)
 
 
-def icon_update(d, cx, cy, color):
-    d.line([(cx, cy - 12), (cx, cy + 3)], fill=color, width=4, joint="curve")
+def icon_key(d, cx, cy, color):
+    d.ellipse((cx - 13, cy - 10, cx + 3, cy + 6), outline=color, width=4)
+    d.line([(cx + 2, cy + 2), (cx + 14, cy + 14)], fill=color, width=4)
+    d.line([(cx + 8, cy + 8), (cx + 12, cy + 4)], fill=color, width=4)
+
+
+def icon_contrast(d, cx, cy, color):
+    d.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), outline=color, width=4)
+    d.pieslice((cx - 10, cy - 10, cx + 10, cy + 10), start=90, end=270, fill=color)
+
+
+def icon_download(d, cx, cy, color):
+    d.line([(cx, cy - 12), (cx, cy + 3)], fill=color, width=4)
     d.line([(cx - 7, cy - 3), (cx, cy + 4), (cx + 7, cy - 3)], fill=color, width=4, joint="curve")
     d.line([(cx - 12, cy + 9), (cx + 12, cy + 9)], fill=color, width=4)
-    d.line([(cx - 12, cy + 9), (cx - 12, cy + 5)], fill=color, width=4)
-    d.line([(cx + 12, cy + 9), (cx + 12, cy + 5)], fill=color, width=4)
 
 
-def icon_sliders(d, cx, cy, color):
-    for i, (yy, kx) in enumerate([(cy - 8, cx + 4), (cy, cx - 5), (cy + 8, cx + 2)]):
-        d.line([(cx - 12, yy), (cx + 12, yy)], fill=color, width=3)
-        d.ellipse((kx - 4, yy - 4, kx + 4, yy + 4), fill=color)
+def icon_folder(d, cx, cy, color):
+    d.rounded_rectangle((cx - 13, cy - 8, cx + 13, cy + 10), radius=4, outline=color, width=4)
+    d.line([(cx - 13, cy - 8), (cx - 7, cy - 13), (cx + 2, cy - 13)], fill=color, width=4)
 
 
-def draw_dock(img, p, active=None, badge_update=True):
-    """Full-width bottom bar that occupies its own layout space (web ends above it)."""
+def icon_resize(d, cx, cy, color):
+    d.line([(cx - 11, cy), (cx + 11, cy)], fill=color, width=4)
+    d.line([(cx - 11, cy - 7), (cx - 11, cy + 7)], fill=color, width=4)
+    d.line([(cx + 11, cy - 7), (cx + 11, cy + 7)], fill=color, width=4)
+
+
+def icon_desktop(d, cx, cy, color):
+    d.rounded_rectangle((cx - 13, cy - 11, cx + 13, cy + 6), radius=4, outline=color, width=4)
+    d.line([(cx - 7, cy + 13), (cx + 7, cy + 13)], fill=color, width=4)
+    d.line([(cx, cy + 6), (cx, cy + 13)], fill=color, width=4)
+
+
+def icon_check(d, cx, cy, color):
+    check_mark(d, cx, cy, 22, color, width=3)
+
+
+ICONS = {
+    "key": icon_key, "contrast": icon_contrast, "download": icon_download,
+    "folder": icon_folder, "resize": icon_resize, "desktop": icon_desktop,
+    "globe": icon_globe, "info": icon_contrast,
+}
+
+
+def draw_dock(img, p, badge=True):
     d = ImageDraw.Draw(img)
-    top = 1480
-    # opaque bar background + top divider
-    d.rectangle((0, top, W, H), fill=rgb(p["dock"]))
-    d.line([(0, top), (W, top)], fill=rgb(p["dock_border"]), width=2)
-    # bottom safe-area gesture indicator
-    d.rounded_rectangle((W // 2 - 70, H - 14, W // 2 + 70, H - 9), radius=3, fill=rgb(p["muted"], 120))
-    cols = {"update": W // 4, "settings": W * 3 // 4}
-    icon_y = top + 46
-    label_y = top + 88
-    for key in ("update", "settings"):
-        cx = cols[key]
-        is_active = key == active
-        color = rgb(p["accent"]) if is_active else rgb(p["muted"])
-        if key == "update":
-            icon_update(d, cx, icon_y, color)
-            label = "更新"
-            if badge_update:
-                d.ellipse((cx + 14, icon_y - 22, cx + 30, icon_y - 6), fill=rgb(p["danger"]))
+    d.rectangle((0, BAR_TOP, W, H), fill=rgb(p["bar"]))
+    d.line([(0, BAR_TOP), (W, BAR_TOP)], fill=rgb(p["bar_border"]), width=2)
+    d.rounded_rectangle((W // 2 - 70, H - 13, W // 2 + 70, H - 8), radius=3, fill=rgb(p["muted"], 120))
+    for key, cx, label in (("refresh", W // 4, "刷新"), ("menu", W * 3 // 4, "菜单")):
+        color = rgb(p["muted"])
+        icon_y = BAR_TOP + 44
+        if key == "refresh":
+            icon_refresh(d, cx, icon_y, color)
         else:
-            icon_sliders(d, cx, icon_y, color)
-            label = "设置"
-        text(d, (cx, label_y), label, 22, color, anchor="mm", bold=is_active)
-    return
+            icon_menu(d, cx, icon_y, color)
+            if badge:
+                d.ellipse((cx + 14, icon_y - 22, cx + 30, icon_y - 6), fill=rgb(p["danger"]))
+        text(d, (cx, BAR_TOP + 84), label, 22, color, anchor="mm")
 
 
-def draw_home_screen(p, dark, active="home"):
+def draw_home_screen(p, dark):
     img = Image.new("RGBA", (W, H), rgb(p["shell"]) + (255,))
     d = ImageDraw.Draw(img)
-    draw_status_bar(d, img, p, dark)
+    draw_status_bar(d, p)
     draw_dsh_web(d, img, p, dark)
-    draw_dock(img, p, active=active)
+    draw_dock(img, p)
     return img
 
 
@@ -295,148 +251,204 @@ def overlay_sheet(img, p, top):
     dim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(dim).rectangle((0, 0, W, H), fill=p["dim"])
     img.alpha_composite(dim)
-    # sheet shadow & panel
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(sh).rounded_rectangle((0, top - 30, W, H + 40), radius=34, fill=(0, 0, 0, 140))
     img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(22)))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, top, W, H + 36), radius=34, fill=rgb(p["sheet"]))
-    blend(img, lambda ld: ld.rounded_rectangle((W // 2 - 36, top + 18, W // 2 + 36, top + 26), radius=4, fill=rgb(p["muted"], 150)))
+    d.rounded_rectangle((0, top, W, H + 40), radius=34, fill=rgb(p["sheet"]))
+    rrect(d, (W // 2 - 36, top + 18, W // 2 + 36, top + 26), 4, fill=rgb(p["muted"], 150))
     return ImageDraw.Draw(img)
 
 
-def sheet_header(d, p, top, title):
-    text(d, (36, top + 68), title, 34, rgb(p["text"]), anchor="lm", bold=True)
-    cx, cy = W - 52, top + 66
-    d.ellipse((cx - 20, cy - 20, cx + 20, cy + 20), fill=rgb(p["surface2"]))
-    d.line([(cx - 7, cy - 7), (cx + 7, cy + 7)], fill=rgb(p["muted"]), width=3)
-    d.line([(cx + 7, cy - 7), (cx - 7, cy + 7)], fill=rgb(p["muted"]), width=3)
+def sheet_header(img, d, p, top, title, subtitle=None):
+    text(d, (36, top + 66), title, 36, rgb(p["text"]), anchor="lm", bold=True)
+    cy = top + 66
+    if subtitle:
+        text(d, (36, top + 112), subtitle, 22, rgb(p["muted"]), anchor="lm")
+    cx, cy2 = W - 56, top + 66
+    d.ellipse((cx - 24, cy2 - 24, cx + 24, cy2 + 24), fill=rgb(p["surface2"]))
+    d.line([(cx - 8, cy2 - 8), (cx + 8, cy2 + 8)], fill=rgb(p["muted"]), width=3)
+    d.line([(cx + 8, cy2 - 8), (cx - 8, cy2 + 8)], fill=rgb(p["muted"]), width=3)
 
 
-def draw_sites_sheet(dark=True):
+def card_row(img, d, p, y, icon, title, sub, badge_dot=False, switch=None):
+    box = (32, y, W - 32, y + 112)
+    rrect(d, box, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
+    blend(img, lambda ld: rrect(ld, (52, y + 28, 108, y + 84), 17, fill=rgb(p["accent"], 36)))
+    d = ImageDraw.Draw(img)
+    ICONS[icon](d, 80, y + 56, rgb(p["accent"]))
+    text(d, (126, y + 40), title, 27, rgb(p["text"]), anchor="lm", bold=True)
+    text(d, (126, y + 76), sub, 20, rgb(p["muted"]), anchor="lm")
+    if switch is not None:
+        sw_x0, sw_y0 = W - 120, y + 38
+        rrect(d, (sw_x0, sw_y0, sw_x0 + 64, sw_y0 + 36), 18,
+              fill=rgb(p["accent"]) if switch else rgb(p["surface2"]))
+        d.ellipse((sw_x0 + (34 if switch else 4), sw_y0 + 4, sw_x0 + (60 if switch else 30), sw_y0 + 32),
+                  fill=(255, 255, 255))
+    elif badge_dot:
+        d.ellipse((W - 82, y + 52, W - 64, y + 70), fill=rgb(p["danger"]))
+        d.line([(W - 62, y + 44), (W - 50, y + 56), (W - 62, y + 68)], fill=rgb(p["muted"]), width=3)
+    else:
+        d.line([(W - 62, y + 44), (W - 50, y + 56), (W - 62, y + 68)], fill=rgb(p["muted"]), width=3)
+
+
+def draw_menu_sheet(dark=True):
     p = DARK if dark else LIGHT
     img = draw_home_screen(p, dark)
-    top = 840
+    top = 420
     d = overlay_sheet(img, p, top)
-    sheet_header(d, p, top, "DSH 连接")
-    text(d, (36, top + 118), "选择要连接的 DSH 地址（局域网 / Lucky 反向代理）", 22, rgb(p["muted"]), anchor="lm")
+    sheet_header(img, d, p, top, "菜单")
+    y = top + 118
     rows = [
-        ("默认", "https://deepseek.6660519.xyz", True),
-        ("家里局域网", "http://192.168.1.10:13080", False),
+        ("key", "登录管理", "DSH 连接、登录密码", False),
+        ("contrast", "外观设置", "深浅色模式 · 当前：跟随系统", False),
+        ("download", "更新", "发现新版本，点击查看", True),
+        ("folder", "下载记录", "查看在 DSH 网页中下载的文件", False),
+        ("resize", "底部栏高度调节", "调整底部按钮栏的高度", False),
+        ("desktop", "访问电脑版", "开启后使用电脑版网页布局", None),
     ]
-    y = top + 160
-    for name, url, cur in rows:
-        box = (32, y, W - 32, y + 116)
-        rrect(d, box, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
-        # globe tile
-        blend(img, lambda ld, yy=y: ld.rounded_rectangle((52, yy + 28, 112, yy + 88), radius=18, fill=rgb(p["accent"], 36)))
+    for icon, title, sub, extra in rows:
+        card_row(img, d, p, y, icon, title, sub,
+                 badge_dot=extra is True, switch=False if extra is None else None)
         d = ImageDraw.Draw(img)
-        icon_globe(d, 82, y + 58, rgb(p["accent"]))
-        text(d, (132, y + 42), name, 26, rgb(p["text"]), anchor="lm", bold=True)
-        text(d, (132, y + 78), url, 19, rgb(p["muted"]), anchor="lm")
-        if cur:
-            d.ellipse((W - 92, y + 36, W - 56, y + 72), fill=rgb(p["accent"]))
-            check_mark(d, W - 74, y + 54, 22, (255, 255, 255), width=3)
+        y += 122
+    text(d, (W // 2, y + 18), "DSH v1.3.13", 20, rgb(p["muted"]), anchor="mm")
+    return img
+
+
+def draw_appearance_sheet(dark=False):
+    p = DARK if dark else LIGHT
+    img = draw_home_screen(p, dark)
+    top = 760
+    d = overlay_sheet(img, p, top)
+    sheet_header(img, d, p, top, "外观设置", "选择 App 界面的深浅色外观")
+    text(d, (36, top + 162), "外观模式", 22, rgb(p["muted"]), anchor="lm")
+    seg = (32, top + 190, W - 32, top + 280)
+    rrect(d, seg, 22, fill=rgb(p["surface2"]), outline=rgb(p["border"]), width=2)
+    labels = ["跟随系统", "浅色", "深色"]
+    sw = (seg[2] - seg[0]) / 3
+    for i, lab in enumerate(labels):
+        x = seg[0] + sw * i
+        if i == 0:
+            rrect(d, (x + 6, seg[1] + 6, x + sw - 6, seg[3] - 6), 17, fill=rgb(p["accent"]))
+            col = (255, 255, 255)
         else:
-            # chevron
-            d.line([(W - 76, y + 44), (W - 64, y + 58), (W - 76, y + 72)], fill=rgb(p["muted"]), width=3)
-        y += 132
-    # add button
-    btn = (32, y + 28, W - 32, y + 112)
-    shadow(img, btn, 24, blur=14, dy=6, alpha=100)
-    gradient_rrect(img, btn, 24, rgb(p["accent"]), rgb(p["accent2"]))
+            col = rgb(p["muted"])
+        text(d, (x + sw / 2, (seg[1] + seg[3]) / 2), lab, 24, col, anchor="mm", bold=(i == 0))
+    text(d, (40, top + 316), "深浅色外观只作用于 App 外壳（状态栏、安全区、底栏和弹窗），", 20, rgb(p["muted"]), anchor="lm")
+    text(d, (40, top + 352), "不会强制改变 DSH 网页自身的主题。", 20, rgb(p["muted"]), anchor="lm")
+    text(d, (40, top + 404), "选择「跟随系统」时，App 会随手机的深浅色设置自动切换。", 20, rgb(p["muted"]), anchor="lm")
+    rrect(d, (32, top + 470, W - 32, top + 590), 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
+    text(d, (60, top + 510), "当前模式：跟随系统", 26, rgb(p["text"]), anchor="lm", bold=True)
+    text(d, (60, top + 550), "浅色 / 深色仅切换 App 外壳，DSH 网页主题由 DSH 自身设置决定", 19, rgb(p["muted"]), anchor="lm")
+    return img
+
+
+def draw_login_sheet(dark=True):
+    p = DARK if dark else LIGHT
+    img = draw_home_screen(p, dark)
+    top = 610
+    d = overlay_sheet(img, p, top)
+    sheet_header(img, d, p, top, "登录管理", "管理 DSH 连接、自动登录密码与退出登录")
+    text(d, (36, top + 160), "连接", 22, rgb(p["muted"]), anchor="lm")
+    card_row(img, d, p, top + 188, "globe", "DSH 连接", "默认 · https://dsh.example.com")
     d = ImageDraw.Draw(img)
-    text(d, (W // 2, btn[1] + 42), "＋  添加地址", 27, (255, 255, 255), anchor="mm", bold=True)
-    text(d, (W // 2, btn[3] + 40), "地址保存在本机，切换后自动重新加载页面", 20, rgb(p["muted"]), anchor="mm")
+    text(d, (44, top + 326), "切换、添加或移除已保存的 DSH 地址", 19, rgb(p["muted"]), anchor="lm")
+    text(d, (36, top + 384), "自动登录", 22, rgb(p["muted"]), anchor="lm")
+    card_row(img, d, p, top + 412, "key", "登录密码", "已保存（仅本机）· 登录过期时自动登录")
+    d = ImageDraw.Draw(img)
+    text(d, (44, top + 550), "密码只保存在本机，不会上传到云端", 19, rgb(p["muted"]), anchor="lm")
+    box = (32, top + 596, W - 32, top + 694)
+    rrect(d, box, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
+    text(d, (60, top + 630), "DSH", 26, rgb(p["text"]), anchor="lm", bold=True)
+    text(d, (60, top + 666), "v1.3.13", 19, rgb(p["muted"]), anchor="lm")
+    rrect(d, (W - 96, top + 615, W - 40, top + 671), 17, fill=rgb(p["surface2"]))
+    icon_key(d, W - 68, top + 643, rgb(p["accent"]))
+    danger = (32, top + 716, W - 32, top + 796)
+    blend(img, lambda ld: rrect(ld, danger, 20, fill=rgb(p["danger"], 26), outline=rgb(p["danger"], 60), width=2))
+    d = ImageDraw.Draw(img)
+    text(d, (60, top + 756), "退出登录", 26, rgb(p["danger"]), anchor="lm", bold=True)
+    d.line([(W - 66, top + 746), (W - 54, top + 758), (W - 66, top + 770)], fill=rgb(p["danger"]), width=3)
+    text(d, (W // 2, top + 844), "DSH 手机端外壳", 20, rgb(p["muted"]), anchor="mm")
+    return img
+
+
+def draw_connect_sheet(dark=True):
+    p = DARK if dark else LIGHT
+    img = draw_home_screen(p, dark)
+    top = 780
+    d = overlay_sheet(img, p, top)
+    sheet_header(img, d, p, top, "DSH 连接", "选择要连接的 DSH 地址（局域网 / 公网 / 反向代理）")
+    y = top + 166
+    for name, url, cur in (
+        ("默认", "https://dsh.example.com", True),
+        ("局域网", "http://192.168.0.100:13080", False),
+    ):
+        box = (32, y, W - 32, y + 112)
+        rrect(d, box, 22, fill=rgb(p["surface"]),
+              outline=rgb(p["accent"]) if cur else rgb(p["border"]), width=2)
+        rrect(d, (52, y + 28, 106, y + 82), 17,
+              fill=rgb(p["accent"], 56) if cur else rgb(p["surface2"]))
+        icon_globe(d, 79, y + 55, rgb(p["accent"]) if cur else rgb(p["muted"]))
+        text(d, (122, y + 40), name, 26, rgb(p["text"]), anchor="lm", bold=True)
+        text(d, (122, y + 76), url, 19, rgb(p["muted"]), anchor="lm")
+        if cur:
+            d.ellipse((W - 180, y + 42, W - 148, y + 74), fill=rgb(p["accent"]))
+            check_mark(d, W - 164, y + 58, 18, (255, 255, 255), width=3)
+        else:
+            d.line([(W - 170, y + 44), (W - 158, y + 56), (W - 170, y + 68)], fill=rgb(p["muted"]), width=3)
+        text(d, (W - 44, y + 56), "删除", 20, rgb(p["danger"]), anchor="rm", bold=True)
+        y += 128
+    btn = (32, y + 16, W - 32, y + 100)
+    grad_rrect(img, btn, 20, rgb(p["accent"]), rgb(p["accent2"]))
+    d = ImageDraw.Draw(img)
+    text(d, (W // 2, (btn[1] + btn[3]) / 2), "＋ 添加地址", 28, (255, 255, 255), anchor="mm", bold=True)
+    text(d, (W // 2, btn[3] + 38), "支持局域网 / 公网 / 反向代理地址", 19, rgb(p["muted"]), anchor="mm")
+    text(d, (W // 2, btn[3] + 74), "地址保存在本机，切换后自动重新加载页面", 19, rgb(p["muted"]), anchor="mm")
     return img
 
 
 def draw_update_sheet(dark=False):
     p = DARK if dark else LIGHT
     img = draw_home_screen(p, dark)
-    top = 920
+    top = 640
     d = overlay_sheet(img, p, top)
-    sheet_header(d, p, top, "更新")
-    # version card
-    box = (32, top + 116, W - 32, top + 228)
+    sheet_header(img, d, p, top, "更新")
+    box = (32, top + 112, W - 32, top + 226)
     rrect(d, box, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
-    text(d, (60, top + 154), "当前版本", 20, rgb(p["muted"]), anchor="lm")
-    text(d, (60, top + 194), "v1.0.4  ·  Android 104", 28, rgb(p["text"]), anchor="lm", bold=True)
-    pill = (W - 178, top + 146, W - 52, top + 190)
-    blend(img, lambda ld: ld.rounded_rectangle(pill, radius=22, fill=rgb(p["green"], 40)))
+    text(d, (60, top + 150), "当前版本", 20, rgb(p["muted"]), anchor="lm")
+    text(d, (60, top + 192), "v1.3.13  ·  Android 143", 28, rgb(p["text"]), anchor="lm", bold=True)
+    pill = (W - 186, top + 146, W - 52, top + 190)
+    blend(img, lambda ld: rrect(ld, pill, 22, fill=rgb(p["green"], 40)))
     d = ImageDraw.Draw(img)
-    text(d, (W - 115, top + 168), "已是最新", 20, rgb(p["green"]), anchor="mm", bold=True)
+    text(d, (W - 119, top + 168), "已是最新", 20, rgb(p["green"]), anchor="mm", bold=True)
 
-    # primary button
-    btn = (32, top + 268, W - 32, top + 360)
-    shadow(img, btn, 24, blur=14, dy=6, alpha=100)
-    gradient_rrect(img, btn, 24, rgb(p["accent"]), rgb(p["accent2"]))
+    btn = (32, top + 258, W - 32, top + 340)
+    grad_rrect(img, btn, 20, rgb(p["accent"]), rgb(p["accent2"]))
     d = ImageDraw.Draw(img)
-    icon_update(d, W // 2 - 78, btn[1] + 45, (255, 255, 255))
-    text(d, (W // 2 - 44, btn[1] + 46), "检查 App 更新", 28, (255, 255, 255), anchor="lm", bold=True)
+    text(d, (W // 2, (btn[1] + btn[3]) / 2), "检查 App 更新", 28, (255, 255, 255), anchor="mm", bold=True)
 
-    # discovery card (state demo)
-    box2 = (32, top + 390, W - 32, top + 560)
+    box2 = (32, top + 370, W - 32, top + 806)
     rrect(d, box2, 22, fill=rgb(p["surface2"]))
-    d.ellipse((56, top + 420, 84, top + 448), fill=rgb(p["accent"]))
-    text(d, (100, top + 434), "发现新版本  v1.0.5", 24, rgb(p["text"]), anchor="lm", bold=True)
-    text(d, (56, top + 486), "• 修复设置页入口 • 优化深色模式底部卡片", 19, rgb(p["muted"]), anchor="lm")
-    text(d, (56, top + 524), "APK 大小：约 63 MB", 19, rgb(p["muted"]), anchor="lm")
-    # inline button
-    rrect(d, (W - 196, top + 480, W - 56, top + 536), 16, fill=rgb(p["accent"]))
-    text(d, (W - 126, top + 508), "下载并安装", 20, (255, 255, 255), anchor="mm", bold=True)
-
-    text(d, (36, top + 606), "从 GitHub Releases 获取新版本，下载 APK 后直接安装；", 20, rgb(p["muted"]), anchor="lm")
-    text(d, (36, top + 640), "更新不会清除已保存的站点。", 20, rgb(p["muted"]), anchor="lm")
-    return img
-
-
-def draw_settings_sheet(dark=True):
-    p = DARK if dark else LIGHT
-    img = draw_home_screen(p, dark)
-    top = 740
-    d = overlay_sheet(img, p, top)
-    sheet_header(d, p, top, "设置")
-
-    text(d, (36, top + 122), "外观", 22, rgb(p["muted"]), anchor="lm")
-    seg = (32, top + 150, W - 32, top + 230)
-    rrect(d, seg, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
-    labels = ["跟随系统", "浅色", "深色"]
-    sw = (seg[2] - seg[0]) / 3
-    for i, lab in enumerate(labels):
-        x = seg[0] + sw * i
-        if i == 0:
-            rrect(d, (x + 6, seg[1] + 6, x + sw - 6, seg[3] - 6), 18, fill=rgb(p["accent"]))
-            col = (255, 255, 255)
-        else:
-            col = rgb(p["muted"])
-        text(d, (x + sw / 2, (seg[1] + seg[3]) / 2), lab, 22, col, anchor="mm", bold=(i == 0))
-
-    # DSH connection card
-    box = (32, top + 260, W - 32, top + 400)
-    rrect(d, box, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
-    rrect(d, (52, top + 290, 112, top + 350), 18, fill=rgb(p["accent"], 36))
-    icon_globe(d, 82, top + 320, rgb(p["accent"]))
-    text(d, (132, top + 302), "DSH 连接", 26, rgb(p["text"]), anchor="lm", bold=True)
-    text(d, (132, top + 342), "默认 · https://deepseek.6660519.xyz", 19, rgb(p["muted"]), anchor="lm")
-    text(d, (W - 60, top + 330), "›", 34, rgb(p["muted"]), anchor="rm")
-    text(d, (36, top + 432), "切换、添加或移除 DSH 地址", 19, rgb(p["muted"]), anchor="lm")
-
-    # about card
-    box2 = (32, top + 474, W - 32, top + 574)
-    rrect(d, box2, 22, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
-    text(d, (60, top + 510), "DSH Web 手机版", 25, rgb(p["text"]), anchor="lm", bold=True)
-    text(d, (60, top + 546), "版本 v1.0.4（Android 104）", 19, rgb(p["muted"]), anchor="lm")
-    text(d, (W - 60, top + 524), "›", 34, rgb(p["muted"]), anchor="rm")
-
-    # danger row
-    danger = (32, top + 594, W - 32, top + 684)
-    blend(img, lambda ld: ld.rounded_rectangle(danger, radius=22, fill=rgb(p["danger"], 26), outline=rgb(p["danger"], 60), width=2))
-    d = ImageDraw.Draw(img)
-    text(d, (60, top + 639), "清空本机地址本", 24, rgb(p["danger"]), anchor="lm", bold=True)
-    text(d, (W - 60, top + 639), "›", 30, rgb(p["danger"]), anchor="rm")
-
-    text(d, (W // 2, top + 742), "DSH 手机端外壳", 20, rgb(p["muted"]), anchor="mm")
+    d.ellipse((56, top + 400, 84, top + 428), fill=rgb(p["accent"]))
+    text(d, (100, top + 414), "发现新版本 v1.3.13", 24, rgb(p["text"]), anchor="lm", bold=True)
+    text(d, (56, top + 462), "更新日志", 19, rgb(p["muted"]), anchor="lm", bold=True)
+    notes = [
+        "• 新增菜单「外观设置」，可选跟随系统 / 浅色 / 深色",
+        "• 「登录管理」只保留连接、登录密码与退出登录",
+        "• 修复首次进入 App 偶发闪屏，统一启动底色",
+    ]
+    yy = top + 506
+    for line in notes:
+        text(d, (56, yy), line, 20, rgb(p["text"]), anchor="lm")
+        yy += 42
+    text(d, (56, yy + 14), "APK 大小：约 65 MB", 19, rgb(p["muted"]), anchor="lm")
+    rrect(d, (W - 196, yy + 54, W - 56, yy + 114), 16, fill=rgb(p["accent"]))
+    text(d, (W - 126, yy + 84), "下载更新", 21, (255, 255, 255), anchor="mm", bold=True)
+    rrect(d, (W - 196 - 190, yy + 54, W - 56 - 190, yy + 114), 16, fill=rgb(p["surface"]))
+    text(d, (W - 316, yy + 84), "国内源下载", 21, rgb(p["text"]), anchor="mm", bold=True)
+    text(d, (36, top + 850), "从 GitHub Releases 获取新版本；下载 APK 后直接安装，", 19, rgb(p["muted"]), anchor="lm")
+    text(d, (36, top + 886), "更新不会清除已保存的地址。", 19, rgb(p["muted"]), anchor="lm")
     return img
 
 
@@ -460,111 +472,27 @@ def montage(images, name, scale=0.42, pad=26):
     print("wrote", path, canvas.size)
 
 
-def draw_add_sheet_keyboard():
-    """Add-site sheet with the soft keyboard open (Android-like IME)."""
-    p = DARK
-    img = Image.new("RGBA", (W, H), rgb(p["shell"]) + (255,))
-    d = ImageDraw.Draw(img)
-    draw_status_bar(d, img, p, True)
-    draw_dsh_web(d, img, p, True)
-    # dock is hidden while the keyboard is up; content is dimmed behind sheet
-    dim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(dim).rectangle((0, 0, W, H), fill=(0, 0, 0, 140))
-    img.alpha_composite(dim)
+def main():
+    home_dark = draw_home_screen(DARK, True)
+    home_light = draw_home_screen(LIGHT, False)
+    menu_dark = draw_menu_sheet(True)
+    appearance_light = draw_appearance_sheet(False)
+    login_dark = draw_login_sheet(True)
+    connect_dark = draw_connect_sheet(True)
+    update_light = draw_update_sheet(False)
+    save(home_dark, "01-home-dark.png")
+    save(home_light, "02-home-light.png")
+    save(menu_dark, "03-menu-sheet-dark.png")
+    save(appearance_light, "04-appearance-sheet-light.png")
+    save(login_dark, "05-login-management-dark.png")
+    save(connect_dark, "06-connect-sheet-dark.png")
+    save(update_light, "07-update-sheet-light.png")
+    montage([home_dark, menu_dark, appearance_light, login_dark, connect_dark_padded(connect_dark)], "00-overview.png")
 
-    kb_top = 1040
-    sheet_top = 360
-    # sheet flush with keyboard, rounded top only
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, sheet_top, W, kb_top + 40), radius=34, fill=rgb(p["sheet"]))
-    d.rectangle((0, kb_top, W, kb_top + 40), fill=rgb(p["sheet"]))
-    blend(img, lambda ld: ld.rounded_rectangle((W // 2 - 36, sheet_top + 18, W // 2 + 36, sheet_top + 26), radius=4, fill=rgb(p["muted"], 150)))
-    d = ImageDraw.Draw(img)
-    sheet_header(d, p, sheet_top, "添加地址")
-    text(d, (36, sheet_top + 118), "输入 DSH 地址并保存", 22, rgb(p["muted"]), anchor="lm")
 
-    # focused URL input
-    f1 = (32, sheet_top + 156, W - 32, sheet_top + 244)
-    rrect(d, f1, 20, fill=rgb(p["surface"]), outline=rgb(p["accent"]), width=3)
-    text(d, (58, sheet_top + 200), "https://deepseek.6660519.xyz", 24, rgb(p["text"]), anchor="lm")
-    # cursor
-    cx = 58 + tw(d, "https://deepseek.6660519.xyz", 24)
-    d.line([(cx + 4, sheet_top + 180), (cx + 4, sheet_top + 222)], fill=rgb(p["accent"]), width=3)
-
-    # name input
-    f2 = (32, sheet_top + 262, W - 32, sheet_top + 350)
-    rrect(d, f2, 20, fill=rgb(p["surface"]), outline=rgb(p["border"]), width=2)
-    text(d, (58, sheet_top + 306), "名称（可选）", 24, rgb(p["muted"]), anchor="lm")
-
-    # save button
-    btn = (32, sheet_top + 386, W - 32, sheet_top + 470)
-    shadow(img, btn, 24, blur=14, dy=6, alpha=110)
-    gradient_rrect(img, btn, 24, rgb(p["accent"]), rgb(p["accent2"]))
-    d = ImageDraw.Draw(img)
-    text(d, (W // 2, btn[1] + 42), "保存并连接", 27, (255, 255, 255), anchor="mm", bold=True)
-    text(d, (W // 2, sheet_top + 520), "支持局域网 http:// 与 Lucky 反向代理 https://", 20, rgb(p["muted"]), anchor="mm")
-
-    # ---- keyboard ----
-    d.rectangle((0, kb_top, W, H), fill=(24, 26, 31))
-    d.line([(0, kb_top), (W, kb_top)], fill=(44, 48, 57), width=2)
-    # suggestion strip
-    sug = ["https", "deepseek", "6660519", "xyz"]
-    sx = 40
-    for s in sug:
-        rrect(d, (sx, kb_top + 14, sx + 150, kb_top + 58), 14, fill=(40, 44, 53))
-        text(d, (sx + 75, kb_top + 36), s, 21, rgb(p["muted"]), anchor="mm")
-        sx += 168
-    # key rows
-    rows = [
-        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-        ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
-        ["⇧", "z", "x", "c", "v", "b", "n", "m", "DEL"],
-    ]
-    key_bg = (46, 50, 59)
-    key_fg = (238, 240, 244)
-    y = kb_top + 76
-    for ri, row in enumerate(rows):
-        n = len(row)
-        kw = 66 if ri < 2 else 74
-        gap = 6
-        total = n * kw + (n - 1) * gap
-        if ri == 2:
-            total = 9 * kw + 8 * gap
-        x = (W - total) / 2
-        for key in row:
-            rrect(d, (x, y, x + kw, y + 78), 12, fill=key_bg)
-            text(d, (x + kw / 2, y + 40), key, 22 if key == "DEL" else 30, key_fg, anchor="mm", bold=(len(key) == 1))
-            x += kw + gap
-        y += 86
-    # bottom row
-    bw = 112
-    rrect(d, (14, y, 14 + 120, y + 78), 12, fill=key_bg)
-    text(d, (74, y + 40), "?123", 24, key_fg, anchor="mm", bold=True)
-    rrect(d, (142, y, 142 + 60, y + 78), 12, fill=key_bg)
-    text(d, (172, y + 40), ",", 30, key_fg, anchor="mm", bold=True)
-    rrect(d, (210, y, 210 + 350, y + 78), 12, fill=key_bg)
-    text(d, (385, y + 40), "空格", 22, key_fg, anchor="mm")
-    rrect(d, (568, y, 568 + 60, y + 78), 12, fill=key_bg)
-    text(d, (598, y + 40), ".", 30, key_fg, anchor="mm", bold=True)
-    rrect(d, (636, y, W - 14, y + 78), 12, fill=rgb(p["accent"]))
-    text(d, ((636 + W - 14) / 2, y + 40), "完成", 24, (255, 255, 255), anchor="mm", bold=True)
-    # nav bar
-    d.line([(W // 2 - 50, H - 26), (W // 2 + 50, H - 26)], fill=(120, 126, 138), width=6)
+def connect_dark_padded(img):
     return img
 
 
 if __name__ == "__main__":
-    dark_home = draw_home_screen(DARK, True)
-    light_home = draw_home_screen(LIGHT, False)
-    sites = draw_sites_sheet(True)
-    update = draw_update_sheet(False)
-    settings_sheet = draw_settings_sheet(True)
-    keyboard = draw_add_sheet_keyboard()
-
-    save(dark_home, "01-home-dark.png")
-    save(light_home, "02-home-light.png")
-    save(sites, "03-sites-sheet-dark.png")
-    save(update, "04-update-sheet-light.png")
-    save(settings_sheet, "05-settings-sheet-dark.png")
-    save(keyboard, "06-add-site-keyboard-dark.png")
-    montage([dark_home, light_home, sites, update, settings_sheet, keyboard], "00-overview.png", scale=0.34, pad=18)
+    main()
