@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet } from '@/src/ui/Sheet';
-import { currentBuild, currentVersion } from '@/src/updater';
+import { currentVersion } from '@/src/updater';
 import { useTheme } from '@/src/theme';
 import type { WebAddress } from '@/src/storage';
 import type { ThemeMode } from '@/src/storage';
@@ -127,7 +127,7 @@ export function SettingsSheet({
         <View style={styles.aboutText}>
           <Text style={[styles.cardTitle, { color: colors.text }]}>DSH</Text>
           <Text style={[styles.cardSub, { color: colors.muted }]}>
-            v{currentVersion()}（Android {currentBuild()}）
+            v{currentVersion()}
           </Text>
         </View>
         <View style={[styles.tile, { backgroundColor: 'rgba(124, 107, 255, 0.16)' }]}>

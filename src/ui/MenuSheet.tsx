@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { currentBuild, currentVersion } from '@/src/updater';
+import { currentVersion } from '@/src/updater';
 import { useTheme } from '@/src/theme';
 import { Sheet } from '@/src/ui/Sheet';
 
@@ -117,7 +117,7 @@ export function MenuSheet({
       </Pressable>
 
       <Text style={[styles.footnote, { color: colors.muted }]}>
-        DSH v{currentVersion()}（Android {currentBuild()}）
+        DSH v{currentVersion()}
       </Text>
     </Sheet>
   );
