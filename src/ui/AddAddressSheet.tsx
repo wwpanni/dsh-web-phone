@@ -3,19 +3,22 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet } from '@/src/ui/Sheet';
 import { useTheme } from '@/src/theme';
 import { normalizeUrl } from '@/src/storage';
+import { PasswordField } from '@/src/ui/PasswordField';
 
 type AddAddressSheetProps = {
   onClose: () => void;
   bottomInset?: number;
-  onSave: (url: string, name: string) => void;
+  onSave: (url: string, name: string, password: string) => void;
 };
 
 export function AddAddressSheet({ onClose, bottomInset, onSave }: AddAddressSheetProps) {
   const { colors } = useTheme();
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
 
   const submit = () => {
     const normalized = normalizeUrl(url);
@@ -24,7 +27,7 @@ export function AddAddressSheet({ onClose, bottomInset, onSave }: AddAddressShee
       return;
     }
     setError(null);
-    onSave(normalized, name.trim());
+    onSave(normalized, name.trim(), password);
   };
 
   return (
@@ -65,6 +68,14 @@ export function AddAddressSheet({ onClose, bottomInset, onSave }: AddAddressShee
         onChangeText={setName}
         autoCapitalize="none"
         autoCorrect={false}
+        returnKeyType="next"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+      />
+      <PasswordField
+        inputRef={passwordRef}
+        value={password}
+        onChangeText={setPassword}
+        placeholder="登录密码 / 登录令牌（可选）"
         returnKeyType="done"
         onSubmitEditing={submit}
       />

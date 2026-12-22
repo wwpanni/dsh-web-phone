@@ -49,6 +49,7 @@ import { DockSheet } from '@/src/ui/DockSheet';
 import { DownloadsSheet } from '@/src/ui/DownloadsSheet';
 import { LoginSheet } from '@/src/ui/LoginSheet';
 import { MenuSheet } from '@/src/ui/MenuSheet';
+import { PasswordField } from '@/src/ui/PasswordField';
 import { SettingsSheet } from '@/src/ui/SettingsSheet';
 import { UpdateSheet } from '@/src/ui/UpdateSheet';
 
@@ -78,11 +79,13 @@ export default function HomeScreen() {
   const { keyboardVisible, imePadding } = useImePadding();
   const webRef = useRef<WebView>(null);
   const nameRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
   const lastBackRef = useRef(0);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
   const [input, setInput] = useState('');
   const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState<SheetName>(null);
@@ -206,9 +209,15 @@ export default function HomeScreen() {
       name: name.trim() || hostname,
       url,
     };
+    if (password.trim()) {
+      await saveLoginSecret(item.id, {
+        password: normalizeLoginSecretInput(password),
+      });
+    }
     await persist([item], item);
     setName('');
-  }, [input, name, persist]);
+    setPassword('');
+  }, [input, name, password, persist]);
 
   const selectAddress = useCallback(async (item: WebAddress) => {
     setCurrent(item);
@@ -241,7 +250,7 @@ export default function HomeScreen() {
   );
 
   const addAddress = useCallback(
-    async (url: string, addressName: string) => {
+    async (url: string, addressName: string, addressPassword: string) => {
       let hostname = url;
       try {
         hostname = new URL(url).hostname;
@@ -249,6 +258,11 @@ export default function HomeScreen() {
         // Keep the raw URL as the name.
       }
       const item: WebAddress = { id: makeId(), name: addressName || hostname, url };
+      if (addressPassword.trim()) {
+        await saveLoginSecret(item.id, {
+          password: normalizeLoginSecretInput(addressPassword),
+        });
+      }
       await persist([...addresses, item], item);
       setSheet(null);
     },
@@ -270,6 +284,7 @@ export default function HomeScreen() {
             setCurrent(null);
             setInput('');
             setName('');
+            setPassword('');
             setSheet(null);
             setCanGoBack(false);
             setCanDshBack(false);
@@ -393,6 +408,14 @@ export default function HomeScreen() {
             onChangeText={setName}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+          />
+          <PasswordField
+            inputRef={passwordRef}
+            value={password}
+            onChangeText={setPassword}
+            placeholder="登录密码 / 登录令牌（可选）"
             returnKeyType="done"
             onSubmitEditing={() => void addFirst()}
           />
@@ -533,7 +556,9 @@ export default function HomeScreen() {
         <AddAddressSheet
           onClose={() => setSheet('connect')}
           bottomInset={imePadding}
-          onSave={(url, addressName) => void addAddress(url, addressName)}
+          onSave={(url, addressName, addressPassword) =>
+            void addAddress(url, addressName, addressPassword)
+          }
         />
       ) : null}
     </View>
