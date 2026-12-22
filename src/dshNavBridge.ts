@@ -20,9 +20,9 @@
  * After closing a layer the bridge blurs focus restored to the trigger button,
  * which suppresses the tooltip bubble (e.g. "打开侧边栏") that appears on focus.
  *
- * Touch gestures:
- *  - rightward swipe starting 24~80dp from the left edge on the plain session
- *    page opens the session drawer (simulates clicking the sidebar opener);
+ * Touch gestures (velocity based, home page only for opening):
+ *  - rightward swipe anywhere on the session home page opens the session
+ *    drawer (simulates clicking the sidebar opener);
  *  - leftward swipe while the drawer is open closes it.
  */
 export const NAV_BRIDGE_SCRIPT = `(function () {
@@ -185,77 +185,81 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return true;
   }
 
+  var panelBackDrawerPending = false;
+  var pendingDrawerSeenOpen = false;
+
+  function drawerMode() {
+    return document.querySelector('[data-sidebar-drawer]') !== null;
+  }
+
+  function pickSessionRow() {
+    var rows = document.querySelectorAll('[data-row-key^="session:"]');
+    var selected = null;
+    var first = null;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!isVisible(row)) continue;
+      if (row.hasAttribute('aria-description')) continue;
+      if (!first) first = row;
+      if (row.getAttribute('aria-selected') === 'true') { selected = row; break; }
+    }
+    return selected || first;
+  }
+
+  function pickFromDrawerSoon(deadline) {
+    var pick = pickSessionRow();
+    if (pick && typeof pick.click === 'function') {
+      pick.click();
+      blurSoon();
+      return true;
+    }
+    if (Date.now() < deadline) {
+      window.setTimeout(function () { pickFromDrawerSoon(deadline); }, 90);
+      return false;
+    }
+    if (drawerOpen()) pressEscape(document.body);
+    return false;
+  }
+
   function openSessionFromPanel() {
     var toggle = document.querySelector('[data-sidebar-toggle]') || document.querySelector('[data-sidebar-opener]');
     if (!toggle) return false;
     toggle.click();
-    var deadline = Date.now() + 1800;
-    (function attempt() {
-      var rows = document.querySelectorAll('[data-row-key^="session:"]');
-      var selected = null;
-      var first = null;
-      for (var i = 0; i < rows.length; i++) {
-        var row = rows[i];
-        if (!isVisible(row)) continue;
-        if (row.hasAttribute('aria-description')) continue;
-        if (!first) first = row;
-        if (row.getAttribute('aria-selected') === 'true') { selected = row; break; }
-      }
-      var pick = selected || first;
-      if (pick && typeof pick.click === 'function') {
-        pick.click();
-        blurSoon();
-        return;
-      }
-      if (Date.now() < deadline) {
-        window.setTimeout(attempt, 90);
-        return;
-      }
-      if (drawerOpen()) pressEscape(document.body);
-    })();
+    pickFromDrawerSoon(Date.now() + 1800);
     return true;
   }
 
-  // ---- left-edge swipe gestures -------------------------------------------------
-  // 24dp ~ 80dp from the left edge, expressed as a fraction of the viewport width
-  // so mobile mode (390dp) and desktop mode (1024 CSS px scaled) agree closely.
-  var SWIPE_ZONE_START = 0.062;
-  var SWIPE_ZONE_END = 0.205;
-  var SWIPE_MIN_DX = 0.205;
-  var SWIPE_MAX_MS = 600;
-  var swipe = null;
-
-  function editableTarget(target) {
-    if (!target || !target.tagName) return false;
-    var tag = target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') return true;
-    return target.isContentEditable === true;
-  }
-
-  function hasTextSelection() {
-    try {
-      var sel = window.getSelection && window.getSelection();
-      return sel !== null && sel !== undefined && !sel.isCollapsed && String(sel).length > 0;
-    } catch (e) {
-      return false;
+  function clickDrawerOpenButton() {
+    // Prefer the visible drawer opener; in wide mode the toggle would collapse
+    // the already-visible column instead of opening anything, so only use the
+    // inner toggle when the frame is actually in drawer mode.
+    var opener = document.querySelector('[data-sidebar-opener]');
+    if (opener && isVisible(opener) && !opener.disabled) {
+      opener.click();
+      return true;
     }
-  }
-
-  function openDrawerByGesture() {
-    // Only the drawer-mode opener: in wide mode the toggle would collapse the
-    // already-visible column instead of opening anything.
-    var openers = document.querySelectorAll('[data-sidebar-opener]');
-    for (var i = 0; i < openers.length; i++) {
-      var button = openers[i];
-      if (isVisible(button) && !button.disabled) {
-        button.click();
+    if (drawerMode()) {
+      var toggle = document.querySelector('[data-sidebar-toggle]');
+      if (toggle && !toggle.disabled) {
+        toggle.click();
         return true;
       }
     }
     return false;
   }
 
-  function closeDrawerByGesture() {
+  function openDrawerForPanelBack() {
+    if (!clickDrawerOpenButton()) return openSessionFromPanel();
+    // Remember this drawer came from a global-panel root back: the next back
+    // closes it and returns to the current session instead of re-opening the
+    // panel or looping.
+    panelBackDrawerPending = true;
+    pendingDrawerSeenOpen = false;
+    blurSoon();
+    return true;
+  }
+
+  function closeDrawer() {
     var drawer = document.querySelector(DRAWER_SELECTOR);
     if (!drawer) return false;
     pressEscape(drawer);
@@ -268,11 +272,72 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return true;
   }
 
+  function leavePanelDrawerToSession() {
+    var pick = pickSessionRow();
+    if (pick && typeof pick.click === 'function') {
+      pick.click();
+      blurSoon();
+      return true;
+    }
+    closeDrawer();
+    window.setTimeout(function () { openSessionFromPanel(); }, 160);
+    return true;
+  }
+
+  // ---- swipe gestures (home page only) -----------------------------------------
+  // Thresholds are fractions of the viewport width so mobile (≈390dp) and
+  // desktop-mode (1024 CSS px, scaled) viewports agree.
+  var SWIPE_MIN_DX_RATIO = 0.18;
+  var SWIPE_MIN_DOMINANCE = 1.8;
+  var SWIPE_FAST_MS = 350;
+  var SWIPE_MAX_MS = 600;
+  var SWIPE_MIN_VELOCITY = 0.5;
+  var swipe = null;
+
+  function editableTarget(target) {
+    if (!target || !target.tagName) return false;
+    var tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') return true;
+    return target.isContentEditable === true;
+  }
+
+  function horizontalScroller(target) {
+    var node = target;
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (node.nodeType === 1 && node.scrollWidth > node.clientWidth + 4) {
+        try {
+          var style = window.getComputedStyle(node);
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+        } catch (e) {}
+      }
+      node = node.parentNode;
+    }
+    return false;
+  }
+
+  function hasTextSelection() {
+    try {
+      var sel = window.getSelection && window.getSelection();
+      return sel !== null && sel !== undefined && !sel.isCollapsed && String(sel).length > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isHomePage() {
+    if (!drawerMode()) return false;
+    if (drawerOpen()) return false;
+    if (modals().length > 0) return false;
+    if (panelElement() !== null) return false;
+    if (rightbarPanel() !== null) return false;
+    return true;
+  }
+
   function onTouchStart(event) {
     swipe = null;
     if (!event.touches || event.touches.length !== 1) return;
     var target = event.target;
-    if (editableTarget(target)) return;
+    if (editableTarget(target) || horizontalScroller(target)) return;
     var touch = event.touches[0];
     swipe = { x: touch.clientX, y: touch.clientY, t: Date.now() };
   }
@@ -284,28 +349,26 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     if (event.touches && event.touches.length > 0) return;
     var ended = event.changedTouches && event.changedTouches[0];
     if (!ended) return;
-    if (Date.now() - start.t > SWIPE_MAX_MS) return;
+    var dt = Date.now() - start.t;
+    if (dt > SWIPE_MAX_MS) return;
     if (hasTextSelection()) return;
     var dx = ended.clientX - start.x;
     var dy = ended.clientY - start.y;
     var width = window.innerWidth || document.documentElement.clientWidth || 0;
     if (width <= 0) return;
-    var minDx = width * SWIPE_MIN_DX;
-    if (Math.abs(dx) < minDx || Math.abs(dy) > Math.abs(dx) / 2) return;
+    var minDx = width * SWIPE_MIN_DX_RATIO;
+    if (Math.abs(dx) < minDx) return;
+    if (Math.abs(dx) < Math.abs(dy) * SWIPE_MIN_DOMINANCE) return;
+    var velocity = Math.abs(dx) / Math.max(dt, 1);
+    if (dt > SWIPE_FAST_MS && velocity < SWIPE_MIN_VELOCITY) return;
     if (dx > 0) {
-      // Open: start inside the 24~80dp left-edge zone; only on the plain session
-      // page (no dialog/menu, no global panel, no right sidebar) to avoid
-      // clashing with selection / horizontal scrolling inside panels.
-      if (start.x < width * SWIPE_ZONE_START || start.x > width * SWIPE_ZONE_END) return;
-      if (drawerOpen() || modals().length > 0) return;
-      if (panelElement() !== null || rightbarPanel() !== null) return;
-      openDrawerByGesture();
+      // Open: only on the session home page; any start position is allowed.
+      if (!isHomePage()) return;
+      clickDrawerOpenButton();
       return;
     }
     // Close: leftward swipe while the session drawer is open.
-    if (drawerOpen()) {
-      closeDrawerByGesture();
-    }
+    if (drawerOpen()) closeDrawer();
   }
 
   function onTouchCancel() {
@@ -319,6 +382,15 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   } catch (e) {}
 
   window.__dshGoBack = function () {
+    if (panelBackDrawerPending) {
+      if (drawerOpen()) {
+        panelBackDrawerPending = false;
+        pendingDrawerSeenOpen = false;
+        return leavePanelDrawerToSession();
+      }
+      panelBackDrawerPending = false;
+      pendingDrawerSeenOpen = false;
+    }
     if (closeTopLayer()) return true;
     if (drawerOpen()) {
       pressEscape(document.body);
@@ -329,14 +401,25 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     if (panelElement() !== null) {
       if (clickPanelBack()) return true;
       if (closeScheduleDetail()) return true;
-      return openSessionFromPanel();
+      return openDrawerForPanelBack();
     }
     return false;
   };
 
   var lastPosted = '';
   function syncState() {
-    var state = { canBack: canBack(), open: drawerOpen() };
+    var open = drawerOpen();
+    if (panelBackDrawerPending) {
+      if (open) {
+        pendingDrawerSeenOpen = true;
+      } else if (pendingDrawerSeenOpen) {
+        // The drawer was opened by a global-panel root back, then the user
+        // dismissed it (mask tap / swipe / Escape): forget the pending mode.
+        panelBackDrawerPending = false;
+        pendingDrawerSeenOpen = false;
+      }
+    }
+    var state = { canBack: canBack(), open: open };
     var key = state.canBack + '|' + state.open;
     if (key === lastPosted) return;
     lastPosted = key;
