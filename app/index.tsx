@@ -83,6 +83,7 @@ export default function HomeScreen() {
   const nameRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const lastBackRef = useRef(0);
+  const launchTokenRef = useRef(`launch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
   const [input, setInput] = useState('');
@@ -135,10 +136,12 @@ export default function HomeScreen() {
   }, []);
 
   const refreshPage = useCallback(() => {
-    setCanGoBack(false);
     setCanDshBack(false);
     setSheet(null);
-    webRef.current?.reload();
+    setLoading(true);
+    webRef.current?.injectJavaScript(
+      'window.__dshPhoneRefresh ? window.__dshPhoneRefresh() : window.location.reload(); true;',
+    );
   }, []);
 
   const currentUrl = current?.url ?? '';
@@ -455,7 +458,7 @@ export default function HomeScreen() {
           ref={webRef}
           source={{ uri: current.url }}
           userAgent={desktopMode ? DESKTOP_UA : undefined}
-          injectedJavaScriptBeforeContentLoaded={`${loginBridgeScript(loginSecret)}${
+          injectedJavaScriptBeforeContentLoaded={`window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(loginSecret)}${
             desktopMode ? `\n;${DESKTOP_VIEWPORT_SCRIPT}` : ''
           }`}
           style={[styles.webview, { backgroundColor: colors.web }]}
@@ -477,7 +480,7 @@ export default function HomeScreen() {
           overScrollMode="never"
         />
         {loading ? (
-          <View style={styles.loadingOverlay} pointerEvents="none">
+          <View style={[styles.loadingOverlay, { backgroundColor: colors.web }]} pointerEvents="none">
             <ActivityIndicator color={colors.accent} />
           </View>
         ) : null}

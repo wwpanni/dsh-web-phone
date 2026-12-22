@@ -24,6 +24,15 @@
  *  - rightward swipe anywhere on the session home page opens the session
  *    drawer (simulates clicking the sidebar opener);
  *  - leftward swipe while the drawer is open closes it.
+ *
+ * Refresh support:
+ *  - window.__dshPhoneRefresh() stores a snapshot of the visible DSH page
+ *    (global panel, plugin bundle/row detail, scheduled task detail, settings
+ *    dialog) into sessionStorage and reloads; after the reload the bridge
+ *    replays the snapshot layer by layer.
+ *  - On a cold app launch the bridge clicks "new session" once per launch
+ *    token (window.__DSH_PHONE_LAUNCH_TOKEN from the app), after the DSH shell
+ *    has mounted; reloads in the same launch do not repeat it.
  */
 export const NAV_BRIDGE_SCRIPT = `(function () {
   if (window.__dshNavBridgeInstalled) return;
@@ -381,6 +390,266 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     window.addEventListener('touchcancel', onTouchCancel, { capture: true, passive: true });
   } catch (e) {}
 
+  var REFRESH_SNAPSHOT_KEY = 'dsh-phone-refresh-snapshot';
+  var AUTO_SESSION_DONE_KEY = 'dsh-phone-auto-new-session';
+  var NEW_SESSION_LABELS = ['新建会话', 'New session', '新規セッション', 'Nueva sesión', 'Nouvelle séance', 'Neue Sitzung', 'Новая сессия', 'Nova sessão'];
+
+  function readStore(key) {
+    try { return window.sessionStorage.getItem(key); } catch (e) { return null; }
+  }
+  function writeStore(key, value) {
+    try { window.sessionStorage.setItem(key, value); } catch (e) {}
+  }
+  function removeStore(key) {
+    try { window.sessionStorage.removeItem(key); } catch (e) {}
+  }
+  function readLocal(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function writeLocal(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (e) {}
+  }
+
+  function labelOf(el) {
+    return el ? (el.getAttribute('aria-label') || '') : '';
+  }
+  function titleOf(root) {
+    var h = root ? root.querySelector('h3') : null;
+    if (!h) return '';
+    return (h.textContent || '').trim();
+  }
+  function findNewSessionButton() {
+    for (var i = 0; i < NEW_SESSION_LABELS.length; i++) {
+      var el = document.querySelector('button[aria-label="' + NEW_SESSION_LABELS[i] + '"]');
+      if (el) return el;
+    }
+    return null;
+  }
+  function activePanelRow() {
+    var rows = document.querySelectorAll('nav button[aria-current="page"][aria-label]');
+    for (var i = 0; i < rows.length; i++) {
+      if (labelOf(rows[i])) return rows[i];
+    }
+    return null;
+  }
+  function findPanelRowByLabel(label) {
+    var rows = document.querySelectorAll('nav button[aria-label]');
+    for (var i = 0; i < rows.length; i++) {
+      if (labelOf(rows[i]) === label) return rows[i];
+    }
+    return null;
+  }
+  function findButtonByLabel(label) {
+    var buttons = document.querySelectorAll('button[aria-label]');
+    for (var i = 0; i < buttons.length; i++) {
+      if (labelOf(buttons[i]) === label) return buttons[i];
+    }
+    return null;
+  }
+  function findCardByPkg(pkg) {
+    var cards = document.querySelectorAll('[data-plugin-package]');
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].getAttribute('data-plugin-package') === pkg) return cards[i];
+    }
+    return null;
+  }
+  function visiblePluginDetail() {
+    var rowDetail = document.querySelector('[data-plugin-row-detail]');
+    if (rowDetail && isVisible(rowDetail)) return { kind: 'row', el: rowDetail };
+    var bundle = document.querySelector('[data-plugin-detail]');
+    if (bundle && isVisible(bundle)) return { kind: 'bundle', el: bundle };
+    return null;
+  }
+
+  function captureRefreshSnapshot() {
+    var snapshot = {
+      ts: Date.now(),
+      panelLabel: null,
+      settingsOpen: false,
+      settingsLabel: null,
+      pluginPkg: null,
+      pluginRowTitle: null,
+      scheduleTask: null,
+    };
+    try {
+      var panelRow = activePanelRow();
+      if (panelRow) snapshot.panelLabel = labelOf(panelRow);
+      var settingsModal = document.querySelector('[data-shortcut-modal="settings"]');
+      if (settingsModal && isVisible(settingsModal)) {
+        snapshot.settingsOpen = true;
+        var trigger = document.querySelector('button[aria-haspopup="dialog"][aria-expanded="true"]');
+        if (trigger) snapshot.settingsLabel = labelOf(trigger);
+      }
+      var plugin = visiblePluginDetail();
+      if (plugin) {
+        if (plugin.kind === 'row') {
+          var key = plugin.el.getAttribute('data-plugin-row-detail') || '';
+          var hash = key.indexOf('#');
+          snapshot.pluginPkg = (hash > 0 ? key.slice(0, hash) : key) || null;
+          snapshot.pluginRowTitle = titleOf(plugin.el) || null;
+        } else {
+          snapshot.pluginPkg = plugin.el.getAttribute('data-plugin-detail') || null;
+        }
+      }
+      var manager = document.querySelector('[data-testid="task-manager-page"]');
+      if (manager && isVisible(manager)) {
+        var aside = manager.querySelector('aside');
+        if (aside && isVisible(aside)) {
+          var expanded = manager.querySelector('button[aria-expanded="true"][aria-label]');
+          if (expanded) snapshot.scheduleTask = labelOf(expanded);
+        }
+      }
+    } catch (e) {}
+    return snapshot;
+  }
+
+  window.__dshPhoneRefresh = function () {
+    try {
+      writeStore(REFRESH_SNAPSHOT_KEY, JSON.stringify(captureRefreshSnapshot()));
+    } catch (e) {}
+    window.location.reload();
+  };
+
+  function restoreRefreshSnapshot() {
+    var raw = readStore(REFRESH_SNAPSHOT_KEY);
+    if (!raw) return;
+    var snapshot = null;
+    try { snapshot = JSON.parse(raw); } catch (e) { removeStore(REFRESH_SNAPSHOT_KEY); return; }
+    if (!snapshot || !snapshot.ts || Date.now() - snapshot.ts > 60000) {
+      removeStore(REFRESH_SNAPSHOT_KEY);
+      return;
+    }
+    var deadline = Date.now() + 25000;
+    var lastPanelClick = 0;
+    var lastCardClick = 0;
+    var lastRowClick = 0;
+    var lastScheduleClick = 0;
+    var lastSettingsClick = 0;
+    var stopped = false;
+
+    function retriable(last) {
+      return last === 0 || Date.now() - last > 2000;
+    }
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      window.clearInterval(timer);
+      removeStore(REFRESH_SNAPSHOT_KEY);
+    }
+
+    var timer = window.setInterval(function () {
+      if (stopped) return;
+      if (Date.now() > deadline) { stop(); return; }
+      var pending = false;
+      try {
+        if (snapshot.panelLabel) {
+          var currentRow = activePanelRow();
+          if (!currentRow || labelOf(currentRow) !== snapshot.panelLabel) {
+            if (retriable(lastPanelClick)) {
+              var targetRow = findPanelRowByLabel(snapshot.panelLabel);
+              if (targetRow) { targetRow.click(); lastPanelClick = Date.now(); }
+            }
+            pending = true;
+          }
+        }
+        if (snapshot.pluginPkg) {
+          var pluginPanel = document.querySelector('[data-plugin-panel]');
+          if (pluginPanel && isVisible(pluginPanel)) {
+            var detail = visiblePluginDetail();
+            var bundleVisible = detail !== null && detail.kind === 'bundle'
+              && detail.el.getAttribute('data-plugin-detail') === snapshot.pluginPkg;
+            var rowVisible = detail !== null && detail.kind === 'row';
+            var wantRow = !!snapshot.pluginRowTitle;
+            var satisfied = rowVisible || (bundleVisible && !wantRow);
+            if (!satisfied) {
+              if (!bundleVisible && !rowVisible) {
+                if (retriable(lastCardClick)) {
+                  var card = findCardByPkg(snapshot.pluginPkg);
+                  if (card) {
+                    var cardButton = card.querySelector('button');
+                    if (cardButton) { cardButton.click(); lastCardClick = Date.now(); }
+                  }
+                }
+              } else if (bundleVisible && wantRow) {
+                if (retriable(lastRowClick)) {
+                  var rows = detail.el.querySelectorAll('[data-plugin-row]');
+                  for (var i = 0; i < rows.length; i++) {
+                    if ((rows[i].textContent || '').indexOf(snapshot.pluginRowTitle) === -1) continue;
+                    var buttons = rows[i].querySelectorAll('button');
+                    for (var j = 0; j < buttons.length; j++) {
+                      if (labelOf(buttons[j]).indexOf(snapshot.pluginRowTitle) !== -1) {
+                        buttons[j].click();
+                        lastRowClick = Date.now();
+                        break;
+                      }
+                    }
+                    if (lastRowClick !== 0) break;
+                  }
+                }
+              }
+              pending = true;
+            }
+          } else {
+            pending = true;
+          }
+        }
+        if (snapshot.scheduleTask) {
+          var manager = document.querySelector('[data-testid="task-manager-page"]');
+          if (manager && isVisible(manager)) {
+            var aside = manager.querySelector('aside');
+            if (!(aside && isVisible(aside))) {
+              if (retriable(lastScheduleClick)) {
+                var rowButtons = manager.querySelectorAll('button[aria-label]');
+                for (var k = 0; k < rowButtons.length; k++) {
+                  if (labelOf(rowButtons[k]) === snapshot.scheduleTask) {
+                    rowButtons[k].click();
+                    lastScheduleClick = Date.now();
+                    break;
+                  }
+                }
+              }
+              pending = true;
+            }
+          } else {
+            pending = true;
+          }
+        }
+        if (snapshot.settingsOpen) {
+          var settingsModal = document.querySelector('[data-shortcut-modal="settings"]');
+          if (!(settingsModal && isVisible(settingsModal))) {
+            if (retriable(lastSettingsClick)) {
+              var trigger = snapshot.settingsLabel ? findButtonByLabel(snapshot.settingsLabel) : null;
+              if (!trigger) {
+                var dialogButtons = document.querySelectorAll('button[aria-haspopup="dialog"][aria-label]');
+                if (dialogButtons.length > 0) trigger = dialogButtons[0];
+              }
+              if (trigger) { trigger.click(); lastSettingsClick = Date.now(); }
+            }
+            pending = true;
+          }
+        }
+      } catch (e) {}
+      if (!pending) stop();
+    }, 300);
+  }
+
+  function scheduleAutoNewSession() {
+    var token = window.__DSH_PHONE_LAUNCH_TOKEN;
+    if (!token) return;
+    if (readLocal(AUTO_SESSION_DONE_KEY) === token) return;
+    var deadline = Date.now() + 25000;
+    var timer = window.setInterval(function () {
+      if (Date.now() > deadline) { window.clearInterval(timer); return; }
+      var button = findNewSessionButton();
+      if (!button) return;
+      window.clearInterval(timer);
+      try {
+        button.click();
+        writeLocal(AUTO_SESSION_DONE_KEY, token);
+      } catch (e) {}
+    }, 350);
+  }
+
   window.__dshGoBack = function () {
     var modalList = modals();
     var topModal = modalList.length > 0 ? modalList[modalList.length - 1] : null;
@@ -457,4 +726,6 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   window.addEventListener('popstate', scheduleSync);
   window.addEventListener('resize', scheduleSync);
   scheduleSync();
+  try { restoreRefreshSnapshot(); } catch (e) {}
+  try { scheduleAutoNewSession(); } catch (e) {}
 })();`;
