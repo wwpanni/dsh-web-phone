@@ -382,14 +382,20 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   } catch (e) {}
 
   window.__dshGoBack = function () {
-    if (panelBackDrawerPending) {
-      if (drawerOpen()) {
-        panelBackDrawerPending = false;
-        pendingDrawerSeenOpen = false;
-        return leavePanelDrawerToSession();
-      }
+    var modalList = modals();
+    var topModal = modalList.length > 0 ? modalList[modalList.length - 1] : null;
+    // Only treat the pending drawer as the current layer when it is actually
+    // the topmost modal. A settings dialog or a menu portalled above the drawer
+    // must be closed first; otherwise we would navigate underneath it and the
+    // press would look like it did nothing.
+    if (
+      panelBackDrawerPending &&
+      topModal !== null &&
+      topModal.getAttribute('data-shortcut-modal') === 'sidebar'
+    ) {
       panelBackDrawerPending = false;
       pendingDrawerSeenOpen = false;
+      return leavePanelDrawerToSession();
     }
     if (closeTopLayer()) return true;
     if (drawerOpen()) {
