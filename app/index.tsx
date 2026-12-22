@@ -76,6 +76,11 @@ function parentSheet(current: Exclude<SheetName, null>): SheetName {
   }
 }
 
+function backgroundScript(color: string): string {
+  const c = JSON.stringify(color);
+  return `(function(){try{var id='dsh-phone-bg-style';window.__dshPhoneBackground=${c};function apply(){if(document.getElementById(id))return true;var p=document.head||document.documentElement;if(!p)return false;var s=document.createElement('style');s.id=id;s.textContent='html,body{background-color:'+${c}+';}';p.appendChild(s);return true;}if(!apply()){var t=window.setInterval(function(){if(apply())window.clearInterval(t);},5);window.setTimeout(function(){window.clearInterval(t);},3000);}}catch(e){}})();\n;`;
+}
+
 export default function HomeScreen() {
   const { colors, ready: themeReady } = useTheme();
   const insets = useSafeAreaInsets();
@@ -86,6 +91,7 @@ export default function HomeScreen() {
   const passwordRef = useRef<TextInput>(null);
   const lastBackRef = useRef(0);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const splashHiddenRef = useRef(false);
   const launchTokenRef = useRef(`launch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
@@ -175,10 +181,26 @@ export default function HomeScreen() {
 
   const currentUrl = current?.url ?? '';
 
+  const hideSplash = useCallback(() => {
+    if (splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        void SplashScreen.hideAsync().catch(() => undefined);
+      });
+    });
+  }, []);
+
+  const handleRootLayout = useCallback(() => {
+    if (!ready || !themeReady) return;
+    hideSplash();
+  }, [ready, themeReady, hideSplash]);
+
   useEffect(() => {
     if (!ready || !themeReady) return;
-    void SplashScreen.hideAsync().catch(() => undefined);
-  }, [ready, themeReady]);
+    const timer = setTimeout(hideSplash, 200);
+    return () => clearTimeout(timer);
+  }, [ready, themeReady, hideSplash]);
 
   useEffect(() => clearRevealTimer, [clearRevealTimer]);
 
@@ -423,13 +445,19 @@ export default function HomeScreen() {
 
   if (!ready) {
     return (
-      <View style={[styles.center, { backgroundColor: colors.shell }]} />
+      <View
+        style={[styles.center, { backgroundColor: colors.web }]}
+        onLayout={handleRootLayout}
+      />
     );
   }
 
   if (!current) {
     return (
-      <View style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}>
+      <View
+        style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}
+        onLayout={handleRootLayout}
+      >
         <View style={{ height: insets.top }} />
         <ScrollView
           contentContainerStyle={styles.setupContent}
@@ -498,7 +526,10 @@ export default function HomeScreen() {
   }
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}>
+    <View
+      style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}
+      onLayout={handleRootLayout}
+    >
       <View style={{ height: insets.top }} />
       <View style={[styles.webContainer, { backgroundColor: colors.web }]}>
         <WebView
@@ -506,7 +537,7 @@ export default function HomeScreen() {
           ref={webRef}
           source={{ uri: current.url }}
           userAgent={desktopMode ? DESKTOP_UA : undefined}
-          injectedJavaScriptBeforeContentLoaded={`window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(loginSecret)}${
+          injectedJavaScriptBeforeContentLoaded={`${backgroundScript(colors.web)}window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(loginSecret)}${
             desktopMode ? `\n;${DESKTOP_VIEWPORT_SCRIPT}` : ''
           }\n;${REFRESH_PRELOAD_SCRIPT}`}
           style={[styles.webview, { backgroundColor: colors.web }]}

@@ -270,6 +270,19 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     }
   }
 
+  function closeDrawerByAction() {
+    var frame = document.querySelector('[data-sidebar-drawer]');
+    if (!frame) return false;
+    var actions = layoutActions(frame);
+    if (!actions || typeof actions.toggleSidebar !== 'function') return false;
+    try {
+      actions.toggleSidebar();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // ---- swipe gestures (home page only) -----------------------------------------
   // Thresholds are fractions of the viewport width so mobile (≈390dp) and
   // desktop-mode (1024 CSS px, scaled) viewports agree.
@@ -550,6 +563,30 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     window.location.reload();
   };
 
+  var restoreRevealPosted = false;
+  var restoreRevealScheduled = false;
+  var autoSessionPending = false;
+  var autoSessionSettled = false;
+
+  function postRestoreDone() {
+    if (restoreRevealPosted) return;
+    restoreRevealPosted = true;
+    post({ type: 'DSH_RESTORE_DONE' });
+  }
+
+  function restoreShellVisible() {
+    try {
+      if (document.getElementById('token-form') || document.getElementById('token')) return true;
+      return !!(
+        document.querySelector('[data-sidebar-drawer]') ||
+        document.querySelector('[data-sidebar-toggle]') ||
+        document.querySelector('[data-sidebar-opener]')
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
   function finishRestoreMask() {
     try {
       var root = document.documentElement;
@@ -557,7 +594,33 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       var style = document.getElementById('dsh-phone-restoring-style');
       if (style && style.parentNode) style.parentNode.removeChild(style);
     } catch (e) {}
-    post({ type: 'DSH_RESTORE_DONE' });
+    if (restoreRevealPosted || restoreRevealScheduled) return;
+    restoreRevealScheduled = true;
+    var startedAt = Date.now();
+    function reveal() {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          postRestoreDone();
+        });
+      });
+    }
+    function check() {
+      var loginPage = false;
+      try {
+        loginPage = !!(document.getElementById('token-form') || document.getElementById('token'));
+      } catch (e) {}
+      if (restoreShellVisible()) {
+        if (loginPage || !autoSessionPending || autoSessionSettled || Date.now() - startedAt > 1200) {
+          reveal();
+          return;
+        }
+      } else if (Date.now() - startedAt > 3000) {
+        reveal();
+        return;
+      }
+      window.setTimeout(check, 50);
+    }
+    check();
   }
 
   function applyRestoreMask() {
@@ -577,6 +640,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     window.__dshPhoneRestoreCancelled = true;
     try { removeStore(REFRESH_SNAPSHOT_KEY); } catch (e) {}
     finishRestoreMask();
+    postRestoreDone();
   };
 
   function restoreRefreshSnapshot() {
@@ -601,6 +665,9 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     var settingsFailed = false;
     var settingsDrawerOpened = false;
     var settingsDrawerAt = 0;
+    var settingsVisibleAt = 0;
+    var settingsDrawerClosing = false;
+    var settingsDrawerCloseAt = 0;
     var stopped = false;
     var attemptTimer = 0;
     var observer = null;
@@ -718,16 +785,34 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         if (snapshot.settingsOpen) {
           var settingsModal = document.querySelector('[data-shortcut-modal="settings"]');
           if (settingsModal && isVisible(settingsModal)) {
+            if (settingsVisibleAt === 0) settingsVisibleAt = Date.now();
             if (settingsDrawerOpened || drawerOpen()) {
-              var drawerMask = document.querySelector('[data-sidebar-mask]');
-              if (drawerMask && typeof drawerMask.click === 'function') drawerMask.click();
-              else pressEscape(document.body);
-              settingsDrawerOpened = false;
-              settingsDrawerAt = 0;
-              blurSoon();
+              // Keep the page hidden until the drawer used for the restore
+              // has actually closed in React: revealing right after mask
+              // click shows the sidebar for a frame before the dialog.
+              settingsDrawerClosing = true;
+              if (settingsDrawerCloseAt === 0 || Date.now() - settingsDrawerCloseAt > 250) {
+                settingsDrawerCloseAt = Date.now();
+                if (!closeDrawerByAction()) {
+                  var drawerMask = document.querySelector('[data-sidebar-mask]');
+                  if (drawerMask && typeof drawerMask.click === 'function') drawerMask.click();
+                  else pressEscape(document.body);
+                }
+                blurSoon();
+              }
+              pending = true;
+            } else if (settingsDrawerClosing || Date.now() - settingsVisibleAt < 260) {
+              // Let the drawer-close render and the modal enter fade finish,
+              // so the first visible frame is the finished settings page.
+              settingsDrawerClosing = false;
+              pending = true;
+            } else {
+              settingsPhase = 0;
             }
-            settingsPhase = 0;
           } else if (!settingsFailed) {
+            settingsVisibleAt = 0;
+            settingsDrawerClosing = false;
+            settingsDrawerCloseAt = 0;
             var settingsWaited = settingsPhaseAt === 0 ? 0 : Date.now() - settingsPhaseAt;
             if (settingsPhase === 1) {
               var settingsItem = findSettingsMenuItem();
@@ -816,9 +901,14 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     var token = window.__DSH_PHONE_LAUNCH_TOKEN;
     if (!token) return;
     if (readLocal(AUTO_SESSION_DONE_KEY) === token) return;
+    autoSessionPending = true;
+    function settle() {
+      autoSessionPending = false;
+      autoSessionSettled = true;
+    }
     var deadline = Date.now() + 25000;
     var timer = window.setInterval(function () {
-      if (Date.now() > deadline) { window.clearInterval(timer); return; }
+      if (Date.now() > deadline) { window.clearInterval(timer); settle(); return; }
       var button = findNewSessionButton();
       if (!button) return;
       window.clearInterval(timer);
@@ -826,6 +916,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         button.click();
         writeLocal(AUTO_SESSION_DONE_KEY, token);
       } catch (e) {}
+      settle();
     }, 350);
   }
 

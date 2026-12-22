@@ -12,6 +12,12 @@ module.exports = function withThemeStatusBar(config) {
       } else {
         items.push({ $: { name: 'android:statusBarColor' }, _: '@android:color/transparent' });
       }
+      const windowBackground = items.find((item) => item?.$?.name === 'android:windowBackground');
+      if (windowBackground) {
+        windowBackground._ = '@color/splashscreen_background';
+      } else {
+        items.push({ $: { name: 'android:windowBackground' }, _: '@color/splashscreen_background' });
+      }
     }
     return config;
   });
