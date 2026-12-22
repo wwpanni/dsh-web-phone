@@ -610,7 +610,7 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
         loginPage = !!(document.getElementById('token-form') || document.getElementById('token'));
       } catch (e) {}
       if (restoreShellVisible()) {
-        if (loginPage || !autoSessionPending || autoSessionSettled || Date.now() - startedAt > 1200) {
+        if (loginPage || !autoSessionPending || autoSessionSettled || Date.now() - startedAt > 3000) {
           reveal();
           return;
         }
@@ -912,11 +912,34 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       var button = findNewSessionButton();
       if (!button) return;
       window.clearInterval(timer);
+      var beforeConv = null;
+      try { beforeConv = document.querySelector('[data-conversation-content]'); } catch (e) {}
+      var beforeSession = beforeConv ? (beforeConv.getAttribute('data-conversation-session') || '') : '';
+      var beforePhase = beforeConv ? (beforeConv.getAttribute('data-content-phase') || '') : '';
       try {
         button.click();
         writeLocal(AUTO_SESSION_DONE_KEY, token);
       } catch (e) {}
-      settle();
+      // Wait for the new-session screen to actually render before letting the
+      // app remove its loading overlay. Otherwise the previous/initial page is
+      // briefly shown and then jumps to the new session (perceived as a flash).
+      var clickedAt = Date.now();
+      function checkSettled() {
+        var conv = null;
+        try { conv = document.querySelector('[data-conversation-content]'); } catch (e) {}
+        var session = conv ? (conv.getAttribute('data-conversation-session') || '') : '';
+        var phase = conv ? (conv.getAttribute('data-content-phase') || '') : '';
+        var changed = !conv || session !== beforeSession || phase !== beforePhase;
+        var readyNew = changed && phase !== 'settling';
+        if (readyNew || Date.now() - clickedAt > 500) {
+          window.requestAnimationFrame(function () {
+            window.requestAnimationFrame(settle);
+          });
+          return;
+        }
+        window.setTimeout(checkSettled, 50);
+      }
+      window.setTimeout(checkSettled, 50);
     }, 350);
   }
 
@@ -971,8 +994,12 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   window.addEventListener('popstate', scheduleSync);
   window.addEventListener('resize', scheduleSync);
   scheduleSync();
-  try { restoreRefreshSnapshot(); } catch (e) {}
+  // Mark auto new-session as pending BEFORE the restore pass can reveal the
+  // page: otherwise, when the DSH shell is already mounted at this point,
+  // finishRestoreMask() sees pending=false and reveals immediately, showing
+  // the initial/previous page before the new-session click (~350ms later).
   try { scheduleAutoNewSession(); } catch (e) {}
+  try { restoreRefreshSnapshot(); } catch (e) {}
 })();`;
 
 /**

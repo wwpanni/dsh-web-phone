@@ -34,7 +34,7 @@ export type ThemeColors = {
 
 export const LIGHT_COLORS: ThemeColors = {
   shell: '#F2F3F6',
-  web: '#F7F7F9',
+  web: '#FFFFFF',
   card: '#FFFFFF',
   cardBorder: '#E4E4E7',
   surface: '#FFFFFF',
@@ -55,7 +55,7 @@ export const LIGHT_COLORS: ThemeColors = {
 
 export const DARK_COLORS: ThemeColors = {
   shell: '#0E1014',
-  web: '#161617',
+  web: '#151517',
   card: '#2B2B2E',
   cardBorder: '#3A3A3F',
   surface: '#1C1F26',
@@ -130,8 +130,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [mode, ready, setMode, systemScheme]);
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(value.colors.shell).catch(() => undefined);
-  }, [value.colors.shell]);
+    // Keep the native window background in sync with the splash/web startup
+    // color so no other color can show through between splash exit and paint.
+    void SystemUI.setBackgroundColorAsync(value.colors.web).catch(() => undefined);
+  }, [value.colors.web]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

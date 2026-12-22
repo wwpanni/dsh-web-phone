@@ -199,7 +199,10 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!ready || !themeReady) return;
-    const timer = setTimeout(hideSplash, 200);
+    // Safety net only: the intended path is the fresh root View's onLayout
+    // (its key changes when moving from boot -> setup/home). A long fallback
+    // prevents hiding the splash before the first real screen has painted.
+    const timer = setTimeout(hideSplash, 1500);
     return () => clearTimeout(timer);
   }, [ready, themeReady, hideSplash]);
 
@@ -450,6 +453,7 @@ export default function HomeScreen() {
   if (!ready) {
     return (
       <View
+        key="boot"
         style={[styles.center, { backgroundColor: colors.web }]}
         onLayout={handleRootLayout}
       />
@@ -459,6 +463,7 @@ export default function HomeScreen() {
   if (!current) {
     return (
       <View
+        key="setup"
         style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}
         onLayout={handleRootLayout}
       >
@@ -531,6 +536,7 @@ export default function HomeScreen() {
 
   return (
     <View
+      key="home"
       style={[styles.root, { backgroundColor: colors.shell, paddingBottom: imePadding }]}
       onLayout={handleRootLayout}
     >
