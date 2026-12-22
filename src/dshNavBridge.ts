@@ -20,10 +20,12 @@
  * After closing a layer the bridge blurs focus restored to the trigger button,
  * which suppresses the tooltip bubble (e.g. "打开侧边栏") that appears on focus.
  *
- * Touch gestures (velocity based, home page only for opening):
+ * Touch gestures (velocity based, home page only):
  *  - rightward swipe anywhere on the session home page opens the session
  *    drawer (simulates clicking the sidebar opener);
- *  - leftward swipe while the drawer is open closes it.
+ *  - leftward swipe closes the drawer only when it is open over the session
+ *    home page; drawers opened on non-home pages (plugins, settings, tasks…)
+ *    are never closed by a leftward swipe.
  *
  * Refresh support:
  *  - window.__dshPhoneRefresh() stores a snapshot of the visible DSH page
@@ -333,18 +335,24 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     }
   }
 
-  function isHomePage() {
+  function isHomeSurface() {
     if (!drawerMode()) return false;
-    if (drawerOpen()) return false;
     if (modals().length > 0) return false;
     if (panelElement() !== null) return false;
     if (rightbarPanel() !== null) return false;
     return true;
   }
 
+  function isHomePage() {
+    if (drawerOpen()) return false;
+    return isHomeSurface();
+  }
+
   function onTouchStart(event) {
     swipe = null;
     if (!event.touches || event.touches.length !== 1) return;
+    // Gestures are ignored while a drawer is open on a non-home surface.
+    if (drawerOpen() && !isHomeSurface()) return;
     var target = event.target;
     if (editableTarget(target) || horizontalScroller(target)) return;
     var touch = event.touches[0];
@@ -376,8 +384,8 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       clickDrawerOpenButton();
       return;
     }
-    // Close: leftward swipe while the session drawer is open.
-    if (drawerOpen()) closeDrawer();
+    // Close: leftward swipe only when the drawer sits over the home page.
+    if (drawerOpen() && isHomeSurface()) closeDrawer();
   }
 
   function onTouchCancel() {
