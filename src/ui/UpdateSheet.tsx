@@ -188,11 +188,12 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
           <Text style={[styles.updateTitle, { color: colors.text }]}>
             发现新版本 {update.tag}
           </Text>
-          {update.notes ? (
-            <Text style={[styles.notes, { color: colors.muted }]} numberOfLines={6}>
-              {update.notes}
+          <Text style={[styles.notesLabel, { color: colors.muted }]}>更新日志</Text>
+          <View style={[styles.notesBox, { backgroundColor: colors.surface2 }]}>
+            <Text style={[styles.notes, { color: colors.text }]}>
+              {update.notes || '暂无更新说明。'}
             </Text>
-          ) : null}
+          </View>
           <Text style={[styles.size, { color: colors.muted }]}>
             APK 大小：{formatBytes(update.size)}
           </Text>
@@ -270,8 +271,10 @@ const styles = StyleSheet.create({
   primaryButtonText: { fontSize: 16, fontWeight: '600' },
   error: { fontSize: 13, marginBottom: 10, lineHeight: 19 },
   updateCard: { marginTop: 2 },
-  updateTitle: { fontSize: 15, fontWeight: '700', marginBottom: 6 },
-  notes: { fontSize: 13, lineHeight: 20, marginBottom: 6 },
+  updateTitle: { fontSize: 15, fontWeight: '700', marginBottom: 10 },
+  notesLabel: { fontSize: 12, fontWeight: '600', marginBottom: 6 },
+  notesBox: { borderRadius: 12, padding: 12, marginBottom: 10 },
+  notes: { fontSize: 13, lineHeight: 20 },
   size: { fontSize: 12, marginBottom: 12 },
   actionRow: { flexDirection: 'row', gap: 10 },
   installButton: {

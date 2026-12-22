@@ -2,7 +2,7 @@
   "expo": {
     "name": "DSH",
     "slug": "dsh-web-phone",
-    "version": "1.1.9",
+    "version": "1.2.0",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.dshremotephone.app",
-      "versionCode": 119,
+      "versionCode": 120,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
