@@ -4,8 +4,12 @@
  * Gives the Android back key a structured understanding of what is "one level
  * back" inside the DSH single page app:
  *  1. any DSH modal layer / popup menu / sidebar drawer → dispatch Escape
- *  2. the session's right sidebar (mobile "开始" guide page, tools panel) →
- *     click its collapse control
+ *  2. the session's right sidebar (mobile "开始" guide page, file preview,
+ *     workspace files, tools panel):
+ *       a. an active closable dock tab (file preview, files page, ...) →
+ *          click its tab close control (returns to the previous tab / page)
+ *       b. otherwise (e.g. the unclosable sole "开始" guide tab) →
+ *          click the sidebar collapse control
  *  3. DSH global panel (plugin manager, schedule, ...):
  *       a. plugin manager detail/list headers → click their own back button
  *       b. schedule task detail → Escape on the detail aside
@@ -154,6 +158,21 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
   function closeRightbar() {
     var panel = rightbarPanel();
     if (!panel) return false;
+    // Close the active dock tab first so back peels file previews and other
+    // rightbar tabs one by one instead of hiding the whole sidebar at once.
+    var pane = panel.querySelector('[data-dockkit-pane][data-dockkit-pane-active]') || panel;
+    var tabs = pane.querySelectorAll('[role="tab"][aria-selected="true"][data-dockkit-tab]');
+    for (var i = tabs.length - 1; i >= 0; i--) {
+      var activeTab = tabs[i];
+      if (!isVisible(activeTab)) continue;
+      var closeButton = activeTab.querySelector('[data-dockkit-tab-close]');
+      if (closeButton && isVisible(closeButton) && !closeButton.disabled) {
+        closeButton.click();
+        blurSoon();
+        return true;
+      }
+      break;
+    }
     var toggle = panel.querySelector('[data-sidebar-right-toggle]');
     if (!toggle || !isVisible(toggle) || toggle.disabled) return false;
     toggle.click();
