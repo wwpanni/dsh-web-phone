@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet } from '@/src/ui/Sheet';
+import { Toast, type ToastMessage } from '@/src/ui/Toast';
 import { useTheme } from '@/src/theme';
 import {
   checkForUpdate,
@@ -27,6 +28,8 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
   const [progress, setProgress] = useState(0);
   const [downloadedUri, setDownloadedUri] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastIdRef = useRef(0);
 
   const runCheck = useCallback(async (silent = false) => {
     if (checking) return;
@@ -39,7 +42,8 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
       setChecked(true);
       onHasUpdateChange?.(!!result);
       if (!silent && !result) {
-        Alert.alert('已是最新版本', '当前已经是最新版本。');
+        toastIdRef.current += 1;
+        setToast({ id: toastIdRef.current, message: `已是最新版本 v${currentVersion()}` });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -96,6 +100,10 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
     }
   }, [doInstall, downloadedUri, downloading, update]);
 
+  const hideToast = useCallback((id: number) => {
+    setToast((current) => (current && current.id === id ? null : current));
+  }, []);
+
   const pillText = checking
     ? '检查中'
     : error
@@ -107,6 +115,7 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
           : '';
 
   return (
+    <>
     <Sheet title="更新" onClose={onClose} bottomInset={bottomInset}>
       <View
         style={[
@@ -245,6 +254,8 @@ export function UpdateSheet({ onClose, bottomInset, onHasUpdateChange }: UpdateS
         从 GitHub Releases 获取新版本，下载 APK 完成后会询问是否立即更新；更新不会清除已保存的地址。
       </Text>
     </Sheet>
+    <Toast toast={toast} onHidden={hideToast} />
+    </>
   );
 }
 
