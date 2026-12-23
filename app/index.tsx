@@ -110,6 +110,16 @@ export default function HomeScreen() {
   const [desktopMode, setDesktopMode] = useState(false);
   const [loginSecret, setLoginSecret] = useState<LoginSecret | null>(null);
   const [logoutSeq, setLogoutSeq] = useState(0);
+  const [setupAttempt, setSetupAttempt] = useState<{
+    item: WebAddress;
+    secret: LoginSecret | null;
+  } | null>(null);
+  const setupAttemptRef = useRef<{
+    item: WebAddress;
+    secret: LoginSecret | null;
+  } | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const loadWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -171,6 +181,13 @@ export default function HomeScreen() {
     }
   }, []);
 
+  const clearLoadWatchdog = useCallback(() => {
+    if (loadWatchdogRef.current) {
+      clearTimeout(loadWatchdogRef.current);
+      loadWatchdogRef.current = null;
+    }
+  }, []);
+
   const armRevealFallback = useCallback((delay = 10000) => {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
     revealTimerRef.current = setTimeout(() => {
@@ -183,6 +200,8 @@ export default function HomeScreen() {
   }, []);
 
   const currentUrl = current?.url ?? '';
+  const activeAddress = current ?? setupAttempt?.item ?? null;
+  const activeSecret = current ? loginSecret : (setupAttempt?.secret ?? null);
 
   const hideSplash = useCallback(() => {
     if (splashHiddenRef.current) return;
@@ -209,17 +228,18 @@ export default function HomeScreen() {
   }, [ready, themeReady, hideSplash]);
 
   useEffect(() => clearRevealTimer, [clearRevealTimer]);
+  useEffect(() => clearLoadWatchdog, [clearLoadWatchdog]);
 
   useEffect(() => {
-    if (!current) return;
+    if (!activeAddress) return;
     setLoading(true);
-  }, [current?.id, current?.url, desktopMode]);
+  }, [activeAddress?.id, activeAddress?.url, desktopMode]);
 
   useEffect(() => {
-    if (!ready || !themeReady || current) return;
+    if (!ready || !themeReady || activeAddress) return;
     const timer = setTimeout(() => inputRef.current?.focus(), 300);
     return () => clearTimeout(timer);
-  }, [current, ready, themeReady]);
+  }, [activeAddress, ready, themeReady]);
 
   useEffect(() => {
     if (!ready || !currentUrl) return;
@@ -240,6 +260,16 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (setupAttemptRef.current) {
+          clearRevealTimer();
+          clearLoadWatchdog();
+          setupAttemptRef.current = null;
+          setSetupAttempt(null);
+          setCanGoBack(false);
+          setCanDshBack(false);
+          setLoading(true);
+          return true;
+        }
         if (sheet) {
           setSheet(parentSheet(sheet));
           return true;
@@ -265,7 +295,7 @@ export default function HomeScreen() {
         return true;
       });
       return () => subscription.remove();
-    }, [sheet, canGoBack, canDshBack]),
+    }, [sheet, canGoBack, canDshBack, clearRevealTimer, clearLoadWatchdog]),
   );
 
   const persist = useCallback(async (list: WebAddress[], selected: WebAddress) => {
@@ -279,7 +309,7 @@ export default function HomeScreen() {
     await Promise.all([saveAddresses(list), saveSelectedId(selected.id)]);
   }, []);
 
-  const addFirst = useCallback(async () => {
+  const addFirst = useCallback(() => {
     const url = normalizeUrl(input);
     if (!url) {
       Alert.alert('地址无效', '请输入完整网址，例如 https://deepseek.example.com');
@@ -296,15 +326,19 @@ export default function HomeScreen() {
       name: name.trim() || hostname,
       url,
     };
-    if (password.trim()) {
-      await saveLoginSecret(item.id, {
-        password: normalizeLoginSecretInput(password),
-      });
-    }
-    await persist([item], item);
-    setName('');
-    setPassword('');
-  }, [input, name, password, persist]);
+    const secret: LoginSecret | null = password.trim()
+      ? { password: normalizeLoginSecretInput(password) }
+      : null;
+    const attempt = { item, secret };
+    setupAttemptRef.current = attempt;
+    setSetupAttempt(attempt);
+    setSetupError(null);
+    setInput(url);
+    setLoading(true);
+    setCanGoBack(false);
+    setCanDshBack(false);
+    setSheet(null);
+  }, [input, name, password]);
 
   const selectAddress = useCallback(async (item: WebAddress) => {
     setCurrent(item);
@@ -425,6 +459,63 @@ export default function HomeScreen() {
     return false;
   }, []);
 
+  const failFirstSetup = useCallback(
+    (kind: 'invalid' | 'failed' | 'network') => {
+      if (!setupAttemptRef.current) return;
+      setupAttemptRef.current = null;
+      setSetupAttempt(null);
+      clearRevealTimer();
+      clearLoadWatchdog();
+      setCanGoBack(false);
+      setCanDshBack(false);
+      setLoading(true);
+      setSetupError(
+        kind === 'invalid'
+          ? '登录失败：登录令牌无效或已过期，请检查后重试'
+          : kind === 'network'
+            ? '无法连接该地址，请检查地址或网络后重试'
+            : '登录失败：无法确认登录结果，请重试',
+      );
+    },
+    [clearRevealTimer, clearLoadWatchdog],
+  );
+
+  const completeFirstSetup = useCallback(async () => {
+    const pending = setupAttemptRef.current;
+    if (!pending) return;
+    setupAttemptRef.current = null;
+    clearRevealTimer();
+    clearLoadWatchdog();
+    if (pending.secret) {
+      await saveLoginSecret(pending.item.id, pending.secret).catch(() => undefined);
+    } else {
+      await clearLoginSecret(pending.item.id).catch(() => undefined);
+    }
+    await Promise.all([saveAddresses([pending.item]), saveSelectedId(pending.item.id)]).catch(
+      () => undefined,
+    );
+    setAddresses([pending.item]);
+    setLoginSecret(pending.secret);
+    setCurrent(pending.item);
+    setSetupAttempt(null);
+    setInput(pending.item.url);
+    setName('');
+    setPassword('');
+    setSetupError(null);
+    setLoading(false);
+    setCanGoBack(false);
+    setCanDshBack(false);
+  }, [clearRevealTimer, clearLoadWatchdog]);
+
+  const armDraftLoadWatchdog = useCallback(() => {
+    clearLoadWatchdog();
+    if (!setupAttemptRef.current) return;
+    loadWatchdogRef.current = setTimeout(() => {
+      loadWatchdogRef.current = null;
+      if (setupAttemptRef.current) failFirstSetup('network');
+    }, 20000);
+  }, [clearLoadWatchdog, failFirstSetup]);
+
   const handleMessage = useCallback((event: { nativeEvent: { data: string } }) => {
     try {
       const payload = JSON.parse(event.nativeEvent.data) as {
@@ -434,6 +525,8 @@ export default function HomeScreen() {
         data?: string;
         open?: boolean;
         canBack?: boolean;
+        reason?: string;
+        token?: string;
       };
       if (payload.type === 'DSH_DOWNLOAD_BLOB' && payload.data) {
         void addBlobDownload(
@@ -446,11 +539,22 @@ export default function HomeScreen() {
       } else if (payload.type === 'DSH_RESTORE_DONE') {
         clearRevealTimer();
         setLoading(false);
+      } else if (payload.type === 'DSH_LOGIN_FAILED') {
+        if (setupAttemptRef.current) {
+          if (typeof payload.token === 'string' && payload.token.trim()) {
+            setPassword(payload.token);
+          }
+          failFirstSetup(payload.reason === 'invalid' ? 'invalid' : 'failed');
+        }
+      } else if (payload.type === 'DSH_LOGIN_SUCCESS') {
+        if (setupAttemptRef.current) {
+          void completeFirstSetup();
+        }
       }
     } catch {
       // Ignore non-JSON messages from the page.
     }
-  }, [clearRevealTimer]);
+  }, [clearRevealTimer, failFirstSetup, completeFirstSetup]);
 
   if (!ready) {
     return (
@@ -462,7 +566,7 @@ export default function HomeScreen() {
     );
   }
 
-  if (!current) {
+  if (!activeAddress) {
     return (
       <View
         key="setup"
@@ -488,7 +592,10 @@ export default function HomeScreen() {
             placeholder="https://your-dsh.example.com"
             placeholderTextColor={colors.muted}
             value={input}
-            onChangeText={setInput}
+            onChangeText={(value) => {
+              setInput(value);
+              if (setupError) setSetupError(null);
+            }}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
@@ -504,7 +611,10 @@ export default function HomeScreen() {
             placeholder="名称（可选）"
             placeholderTextColor={colors.muted}
             value={name}
-            onChangeText={setName}
+            onChangeText={(value) => {
+              setName(value);
+              if (setupError) setSetupError(null);
+            }}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="next"
@@ -513,11 +623,17 @@ export default function HomeScreen() {
           <PasswordField
             inputRef={passwordRef}
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(value) => {
+              setPassword(value);
+              if (setupError) setSetupError(null);
+            }}
             placeholder="登录密码 / 登录令牌（可选）"
             returnKeyType="done"
             onSubmitEditing={() => void addFirst()}
           />
+          {setupError ? (
+            <Text style={[styles.setupError, { color: colors.danger }]}>{setupError}</Text>
+          ) : null}
           <Pressable
             onPress={() => void addFirst()}
             style={({ pressed }) => [
@@ -545,11 +661,13 @@ export default function HomeScreen() {
       <View style={{ height: insets.top }} />
       <View style={[styles.webContainer, { backgroundColor: colors.web }]}>
         <WebView
-          key={`${current.id}|${current.url}|${desktopMode ? 'desktop' : 'mobile'}|${logoutSeq}`}
+          key={`${activeAddress.id}|${activeAddress.url}|${desktopMode ? 'desktop' : 'mobile'}|${logoutSeq}`}
           ref={webRef}
-          source={{ uri: current.url }}
+          source={{ uri: activeAddress.url }}
           userAgent={desktopMode ? DESKTOP_UA : undefined}
-          injectedJavaScriptBeforeContentLoaded={`${backgroundScript(colors.web)}window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(loginSecret)}${
+          injectedJavaScriptBeforeContentLoaded={`${backgroundScript(colors.web)}window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(activeSecret, {
+            forceAttempt: !current && setupAttempt !== null,
+          })}${
             desktopMode ? `\n;${DESKTOP_VIEWPORT_SCRIPT}` : ''
           }\n;${REFRESH_PRELOAD_SCRIPT}`}
           style={[styles.webview, { backgroundColor: colors.web }]}
@@ -561,8 +679,20 @@ export default function HomeScreen() {
             setLoading(true);
             setCanDshBack(false);
             armRevealFallback(15000);
+            armDraftLoadWatchdog();
           }}
-          onLoadEnd={() => armRevealFallback(10000)}
+          onLoadEnd={() => {
+            armRevealFallback(10000);
+            clearLoadWatchdog();
+          }}
+          onError={() => {
+            if (setupAttemptRef.current) failFirstSetup('network');
+          }}
+          onHttpError={(event) => {
+            if (setupAttemptRef.current && event.nativeEvent.statusCode >= 400) {
+              failFirstSetup('network');
+            }
+          }}
           onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
           onShouldStartLoadWithRequest={handleShouldStart}
           injectedJavaScript={`${DOWNLOAD_HOOK}\n;${NAV_BRIDGE_SCRIPT}`}
@@ -577,98 +707,102 @@ export default function HomeScreen() {
         ) : null}
       </View>
 
-      {!keyboardVisible ? (
-        <BottomBar
-          hasUpdate={hasUpdate}
-          height={dockHeight}
-          onRefresh={refreshPage}
-          onMenu={() => setSheet('menu')}
-        />
-      ) : null}
+      {current ? (
+        <>
+          {!keyboardVisible ? (
+            <BottomBar
+              hasUpdate={hasUpdate}
+              height={dockHeight}
+              onRefresh={refreshPage}
+              onMenu={() => setSheet('menu')}
+            />
+          ) : null}
 
-      {sheet === 'menu' ? (
-        <MenuSheet
-          hasUpdate={hasUpdate}
-          onClose={() => setSheet(null)}
-          bottomInset={imePadding}
-          onOpenSettings={() => setSheet('settings')}
-          onOpenAppearance={() => setSheet('appearance')}
-          onOpenUpdate={() => setSheet('update')}
-          onOpenDownloads={() => setSheet('downloads')}
-          onOpenDock={() => setSheet('dock')}
-          desktopMode={desktopMode}
-          onToggleDesktop={toggleDesktopMode}
-        />
-      ) : null}
+          {sheet === 'menu' ? (
+            <MenuSheet
+              hasUpdate={hasUpdate}
+              onClose={() => setSheet(null)}
+              bottomInset={imePadding}
+              onOpenSettings={() => setSheet('settings')}
+              onOpenAppearance={() => setSheet('appearance')}
+              onOpenUpdate={() => setSheet('update')}
+              onOpenDownloads={() => setSheet('downloads')}
+              onOpenDock={() => setSheet('dock')}
+              desktopMode={desktopMode}
+              onToggleDesktop={toggleDesktopMode}
+            />
+          ) : null}
 
-      {sheet === 'dock' ? (
-        <DockSheet
-          height={dockHeight}
-          onChange={changeDockHeight}
-          onClose={() => setSheet('menu')}
-          bottomInset={imePadding}
-        />
-      ) : null}
+          {sheet === 'dock' ? (
+            <DockSheet
+              height={dockHeight}
+              onChange={changeDockHeight}
+              onClose={() => setSheet('menu')}
+              bottomInset={imePadding}
+            />
+          ) : null}
 
-      {sheet === 'update' ? (
-        <UpdateSheet
-          onClose={() => setSheet('menu')}
-          bottomInset={imePadding}
-          onHasUpdateChange={setHasUpdate}
-        />
-      ) : null}
+          {sheet === 'update' ? (
+            <UpdateSheet
+              onClose={() => setSheet('menu')}
+              bottomInset={imePadding}
+              onHasUpdateChange={setHasUpdate}
+            />
+          ) : null}
 
-      {sheet === 'settings' ? (
-        <SettingsSheet
-          current={current}
-          onClose={() => setSheet('menu')}
-          bottomInset={imePadding}
-          onOpenConnect={() => setSheet('connect')}
-          hasLoginSecret={loginSecret !== null}
-          onOpenLogin={() => setSheet('login')}
-          onLogout={confirmLogout}
-        />
-      ) : null}
+          {sheet === 'settings' ? (
+            <SettingsSheet
+              current={current}
+              onClose={() => setSheet('menu')}
+              bottomInset={imePadding}
+              onOpenConnect={() => setSheet('connect')}
+              hasLoginSecret={loginSecret !== null}
+              onOpenLogin={() => setSheet('login')}
+              onLogout={confirmLogout}
+            />
+          ) : null}
 
-      {sheet === 'appearance' ? (
-        <AppearanceSheet onClose={() => setSheet('menu')} bottomInset={imePadding} />
-      ) : null}
+          {sheet === 'appearance' ? (
+            <AppearanceSheet onClose={() => setSheet('menu')} bottomInset={imePadding} />
+          ) : null}
 
-      {sheet === 'login' ? (
-        <LoginSheet
-          onClose={() => setSheet('settings')}
-          bottomInset={imePadding}
-          saved={loginSecret !== null}
-          savedUsername={loginSecret?.username}
-          onSave={(password, username) => void saveLogin(password, username)}
-          onClear={() => void clearLogin()}
-        />
-      ) : null}
+          {sheet === 'login' ? (
+            <LoginSheet
+              onClose={() => setSheet('settings')}
+              bottomInset={imePadding}
+              saved={loginSecret !== null}
+              savedUsername={loginSecret?.username}
+              onSave={(password, username) => void saveLogin(password, username)}
+              onClear={() => void clearLogin()}
+            />
+          ) : null}
 
-      {sheet === 'downloads' ? (
-        <DownloadsSheet onClose={() => setSheet('menu')} bottomInset={imePadding} />
-      ) : null}
+          {sheet === 'downloads' ? (
+            <DownloadsSheet onClose={() => setSheet('menu')} bottomInset={imePadding} />
+          ) : null}
 
-      {sheet === 'connect' ? (
-        <ConnectSheet
-          addresses={addresses}
-          currentId={current.id}
-          onClose={() => setSheet('settings')}
-          bottomInset={imePadding}
-          onSelect={(item) => void selectAddress(item)}
-          onRemove={(id) => void removeAddress(id)}
-          onAdd={() => setSheet('add')}
-        />
-      ) : null}
+          {sheet === 'connect' ? (
+            <ConnectSheet
+              addresses={addresses}
+              currentId={current.id}
+              onClose={() => setSheet('settings')}
+              bottomInset={imePadding}
+              onSelect={(item) => void selectAddress(item)}
+              onRemove={(id) => void removeAddress(id)}
+              onAdd={() => setSheet('add')}
+            />
+          ) : null}
 
-      {sheet === 'add' ? (
-        <AddAddressSheet
-          onClose={() => setSheet('connect')}
-          bottomInset={imePadding}
-          onSave={(url, addressName, addressPassword) =>
-            void addAddress(url, addressName, addressPassword)
-          }
-        />
+          {sheet === 'add' ? (
+            <AddAddressSheet
+              onClose={() => setSheet('connect')}
+              bottomInset={imePadding}
+              onSave={(url, addressName, addressPassword) =>
+                void addAddress(url, addressName, addressPassword)
+              }
+            />
+          ) : null}
+        </>
       ) : null}
     </View>
   );
@@ -696,6 +830,7 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: { fontSize: 16, fontWeight: '700' },
   setupHint: { fontSize: 12, textAlign: 'center', marginTop: 14 },
+  setupError: { fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 4, marginBottom: 4 },
   webContainer: { flex: 1, position: 'relative' },
   webview: { flex: 1 },
   loadingOverlay: {

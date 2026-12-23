@@ -14,9 +14,12 @@ import type { LoginSecret } from '@/src/storage';
  * network endpoint. Only this DSH login page's own form submission (handled by
  * the page itself) receives the token.
  */
-export function loginBridgeScript(secret: LoginSecret | null): string {
+export function loginBridgeScript(
+  secret: LoginSecret | null,
+  options?: { forceAttempt?: boolean },
+): string {
   return `(function () {
-  var initial = ${loginStateJson(secret)};
+  var initial = ${loginStateJson(secret, options?.forceAttempt === true)};
   window.__dshLoginState = initial;
   window.__dshLoginAttempted = false;
   if (window.__dshLoginBridgeInstalled) {
@@ -84,6 +87,61 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
     if (st && st.password) clearAttempt(st);
   }
 
+  function post(payload) {
+    try {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+      }
+    } catch (e) {}
+  }
+
+  function isLoginPage() {
+    return !!document.getElementById('token-form') || !!findPasswordInput() || !!document.getElementById('qr-notice');
+  }
+
+  function loginErrorText() {
+    if (!isLoginPage()) return '';
+    var errorEl = document.getElementById('token-error');
+    var text = errorEl ? String(errorEl.textContent || '').trim() : '';
+    if (text) return text;
+    var notice = document.getElementById('qr-notice');
+    if (notice && notice.getAttribute('data-state') === 'error') {
+      var status = document.getElementById('status');
+      var statusText = status ? String(status.textContent || '').trim() : '';
+      if (statusText) return statusText;
+    }
+    return '';
+  }
+
+  var loginSuccessPosted = false;
+  var lastLoginError = '';
+
+  function reportLoginState() {
+    if (isMainApp()) {
+      clearAttemptIfMain();
+      lastLoginError = '';
+      if (!loginSuccessPosted) {
+        loginSuccessPosted = true;
+        post({ type: 'DSH_LOGIN_SUCCESS' });
+      }
+      return;
+    }
+    var text = loginErrorText();
+    if (!text) {
+      lastLoginError = '';
+      return;
+    }
+    if (text === lastLoginError) return;
+    lastLoginError = text;
+    var reason = /(无效|过期|错误|invalid|expired)/i.test(text) ? 'invalid' : 'failed';
+    var token = '';
+    try {
+      var input = findPasswordInput();
+      if (input && typeof input.value === 'string') token = input.value;
+    } catch (e) {}
+    post({ type: 'DSH_LOGIN_FAILED', reason: reason, message: text, token: token });
+  }
+
   function isLoginContext(input, form) {
     if (document.getElementById('token-form') && form && form.id === 'token-form') return true;
     if (input.id === 'token') return true;
@@ -112,7 +170,7 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
     if (!state || state.auto !== true || !state.password) return false;
     if (force) window.__dshLoginAttempted = false;
     if (window.__dshLoginAttempted) return false;
-    if (hasAttempted(state)) {
+    if (state.force !== true && hasAttempted(state)) {
       window.__dshLoginFailed = true;
       return false;
     }
@@ -165,6 +223,7 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
       scheduled = false;
       clearAttemptIfMain();
       window.__dshLoginTry(false);
+      reportLoginState();
     }, 120);
   }
 
@@ -178,9 +237,10 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
   function boot() {
     clearAttemptIfMain();
     window.__dshLoginTry(false);
+    reportLoginState();
     try {
       var observer = new MutationObserver(function (mutations) {
-        clearAttemptIfMain();
+        reportLoginState();
         if (window.__dshLoginAttempted) return;
         for (var i = 0; i < mutations.length; i++) {
           var added = mutations[i].addedNodes;
@@ -189,11 +249,12 @@ export function loginBridgeScript(secret: LoginSecret | null): string {
           }
         }
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     } catch (e) {}
     window.setTimeout(function () {
       clearAttemptIfMain();
       window.__dshLoginTry(false);
+      reportLoginState();
     }, 600);
   }
 
@@ -213,9 +274,14 @@ function safeJson(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-export function loginStateJson(secret: LoginSecret | null): string {
+export function loginStateJson(secret: LoginSecret | null, forceAttempt = false): string {
   if (!secret || !secret.password) return 'null';
-  return safeJson({ password: secret.password, username: secret.username || '', auto: true });
+  return safeJson({
+    password: secret.password,
+    username: secret.username || '',
+    auto: true,
+    force: forceAttempt,
+  });
 }
 
 /** Runtime configuration call for `injectJavaScript`. */
