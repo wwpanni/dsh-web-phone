@@ -1,7 +1,7 @@
 {
   "name": "dsh-web-phone-desktop",
   "productName": "DSH Web Phone",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "把 DeepSeek Harness Web 端装进 Windows 桌面的外壳应用",
   "author": "wwpanni",

@@ -10,6 +10,11 @@
 - 更新内容 2
 -->
 
+## v1.4.1 (2026-12-27)
+
+- 基于 v1.4.0，仅将版本号更新到 1.4.1（Android versionCode 148），无功能改动。
+- 重新构建并发布 Android APK、Windows 安装版（setup）和 Windows 便携版（portable）。
+
 ## v1.4.0 (2026-12-26)
 
 - 新增 **Windows 桌面端（Electron）**：可通过安装包把 DSH Web 装进 Windows 桌面外壳，支持局域网、公网或 Lucky 等反向代理地址。
