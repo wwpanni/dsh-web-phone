@@ -124,3 +124,69 @@ jobs:
           files: |
             dist/dsh-web-phone-*.apk
             dist/dsh-web-phone-*.apk.sha256
+
+  release-windows:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build Windows installer
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:win
+
+      - name: Package Windows release assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $setup = Get-ChildItem -Path 'desktop/dist' -Filter '*-setup.exe' -File |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+          $portable = Get-ChildItem -Path 'desktop/dist' -Filter '*-portable.exe' -File |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+          if (-not $setup) { throw '未找到 Windows 安装包' }
+          New-Item -ItemType Directory -Path 'release-assets' -Force | Out-Null
+          $files = @()
+          $versionedSetup = "release-assets/dsh-web-phone-$tag-setup.exe"
+          $latestSetup = 'release-assets/dsh-web-phone-latest-setup.exe'
+          Copy-Item $setup.FullName $versionedSetup -Force
+          Copy-Item $setup.FullName $latestSetup -Force
+          $files += $versionedSetup
+          $files += $latestSetup
+          if ($portable) {
+            $versionedPortable = "release-assets/dsh-web-phone-$tag-portable.exe"
+            $latestPortable = 'release-assets/dsh-web-phone-latest-portable.exe'
+            Copy-Item $portable.FullName $versionedPortable -Force
+            Copy-Item $portable.FullName $latestPortable -Force
+            $files += $versionedPortable
+            $files += $latestPortable
+          }
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            $name = Split-Path $file -Leaf
+            "$hash  $name" | Set-Content -Path "$file.sha256" -Encoding ascii
+          }
+          Get-ChildItem release-assets | Format-Table Name, Length
+
+      - name: Publish Windows release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/dsh-web-phone-*.exe
+            release-assets/dsh-web-phone-*.exe.sha256

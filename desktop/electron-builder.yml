@@ -1,0 +1,32 @@
+appId: com.dshremotephone.desktop
+productName: DSH Web Phone
+directories:
+  output: dist
+  buildResources: assets
+files:
+  - src/**/*
+  - shell/**/*
+  - assets/**/*
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: assets/icon.ico
+nsis:
+  artifactName: dsh-web-phone-${version}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DSH
+  uninstallDisplayName: DSH Web Phone
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: dsh-web-phone-${version}-portable.${ext}

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-src *; child-src *; object-src 'none'; base-uri 'none'"
+    />
+    <title>DSH</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="titlebar" id="titlebar">
+        <div class="titlebar-left">
+          <img class="app-logo" src="../assets/icon.png" alt="" draggable="false" />
+          <button class="menu-button" id="app-menu-btn" type="button" aria-haspopup="menu" title="应用菜单">
+            <span>应用</span>
+            <span class="menu-dot" id="app-menu-dot" hidden></span>
+          </button>
+          <button class="menu-button" id="refresh-btn" type="button" title="刷新 (F5)">刷新</button>
+        </div>
+        <div class="titlebar-drag" id="titlebar-drag"></div>
+        <div class="window-controls">
+          <button class="window-button" id="win-min" type="button" aria-label="最小化" title="最小化">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M0 5h10" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+          </button>
+          <button class="window-button" id="win-max" type="button" aria-label="最大化" title="最大化">
+            <svg class="icon-max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <rect x="0.6" y="0.6" width="8.8" height="8.8" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+            <svg class="icon-restore" width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
+              <rect x="3.4" y="0.6" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.1" />
+              <path d="M3.2 2.6H0.8v7.6h7.4V8.1" fill="none" stroke="currentColor" stroke-width="1.1" />
+            </svg>
+          </button>
+          <button class="window-button close" id="win-close" type="button" aria-label="关闭" title="关闭">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M0.7 0.7l8.6 8.6M9.3 0.7L0.7 9.3" fill="none" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="content">
+        <section class="setup-view" id="setup-view" hidden>
+          <form class="setup-card" id="setup-form" novalidate>
+            <img class="setup-logo" src="../assets/icon.png" alt="" draggable="false" />
+            <h1 class="setup-title">DSH</h1>
+            <p class="setup-subtitle">输入你的 DSH Web 地址，连接你的 DSH</p>
+            <div class="field">
+              <label for="setup-url">DSH Web 地址</label>
+              <input
+                id="setup-url"
+                type="url"
+                placeholder="https://your-dsh.example.com"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field">
+              <label for="setup-name">名称（可选）</label>
+              <input
+                id="setup-name"
+                type="text"
+                placeholder="例如：家里的 DSH"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field">
+              <label for="setup-password">登录密码 / 登录令牌（可选）</label>
+              <div class="password-wrap">
+                <input
+                  id="setup-password"
+                  type="password"
+                  placeholder="登录密码或粘贴登录令牌 / 登录链接"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button class="eye-button" type="button" data-password-toggle="setup-password" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <p class="form-error" id="setup-error" role="alert" hidden></p>
+            <button class="btn btn-primary btn-block" id="setup-submit" type="submit">保存并连接</button>
+            <p class="setup-hint">支持局域网 / 公网 / 反向代理（http:// 或 https://）</p>
+          </form>
+        </section>
+
+        <section class="browser-view" id="browser-view" hidden>
+          <div class="loading-bar" id="loading-bar" hidden></div>
+          <webview
+            id="dsh-web"
+            class="dsh-web"
+            allowpopups
+            webpreferences="contextIsolation=yes, sandbox=yes, nodeIntegration=no"
+          ></webview>
+          <div class="web-error" id="web-error" hidden>
+            <div class="web-error-mark" aria-hidden="true">!</div>
+            <h2 class="web-error-title">页面加载失败</h2>
+            <p class="web-error-text" id="web-error-text"></p>
+            <div class="web-error-actions">
+              <button class="btn btn-primary" id="web-error-retry" type="button">重试</button>
+              <button class="btn btn-secondary" id="web-error-login" type="button">登录管理</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <div class="toast-root" id="toast-root" aria-live="polite"></div>
+      <div id="modal-root"></div>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
