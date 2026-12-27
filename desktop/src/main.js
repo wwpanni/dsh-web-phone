@@ -9,6 +9,7 @@ const {
   ipcMain,
   Menu,
   nativeTheme,
+  Notification,
   safeStorage,
   screen,
   session,
@@ -290,6 +291,32 @@ async function clearOriginData(rawUrl) {
   }
 }
 
+function handleDownloadCompleted(entry) {
+  if (!entry || !entry.filename) return;
+  sendToShell('downloads:completed', entry);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const unfocused = !mainWindow.isFocused() || mainWindow.isMinimized();
+  if (!unfocused) return;
+  try {
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({
+      title: '下载成功',
+      body: entry.filename,
+      silent: false,
+    });
+    notification.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      sendToShell('ui:command', 'open-downloads');
+    });
+    notification.show();
+  } catch {
+    // Native notifications are best-effort; the in-app toast still appears.
+  }
+}
+
 function setThemeMode(mode) {
   const { theme } = store.setTheme(mode);
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -518,6 +545,7 @@ async function init() {
     session: session.defaultSession,
     file: path.join(app.getPath('userData'), 'downloads.json'),
     onChange: (list) => sendToShell('downloads:changed', list),
+    onCompleted: (entry) => handleDownloadCompleted(entry),
     resolveSavePath: (filename) => uniqueDownloadPath(app.getPath('downloads'), filename),
   });
   registerIpc();

@@ -65,5 +65,6 @@ contextBridge.exposeInMainWorld('desktop', {
     remove: (id) => invoke('downloads:remove', id),
     clear: () => invoke('downloads:clear'),
     onChanged: (callback) => subscribe('downloads:changed', callback),
+    onCompleted: (callback) => subscribe('downloads:completed', callback),
   },
 });

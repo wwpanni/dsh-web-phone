@@ -78,6 +78,34 @@ test('downloads records progress, completion and persists history', () => {
   downloads.dispose();
 });
 
+test('downloads calls onCompleted only after a successful transfer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-downloads-test-'));
+  const file = path.join(dir, 'downloads.json');
+  const session = new FakeSession();
+  const completed = [];
+  const downloads = new Downloads({
+    session,
+    file,
+    onCompleted: (entry) => completed.push(entry),
+  });
+
+  const item = new FakeDownloadItem('ok.zip');
+  session.emit('will-download', {}, item);
+  item.state = 'completed';
+  item.savePath = path.join(dir, 'ok.zip');
+  item.emit('done', {}, 'completed');
+  assert.equal(completed.length, 1);
+  assert.equal(completed[0].filename, 'ok.zip');
+  assert.equal(completed[0].state, 'completed');
+
+  const cancelled = new FakeDownloadItem('no.zip');
+  session.emit('will-download', {}, cancelled);
+  cancelled.state = 'cancelled';
+  cancelled.emit('done', {}, 'cancelled');
+  assert.equal(completed.length, 1);
+  downloads.dispose();
+});
+
 test('downloads marks in-flight entries interrupted after restart', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-downloads-test-'));
   const file = path.join(dir, 'downloads.json');

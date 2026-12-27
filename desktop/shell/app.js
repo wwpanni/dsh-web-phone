@@ -102,14 +102,17 @@
     showToast(formatError(error), true);
   }
 
-  function showToast(message, isError = false) {
-    const node = el('div', { class: `toast${isError ? ' error' : ''}`, text: message });
+  function showToast(message, isError = false, isSuccess = false, duration = 2400) {
+    const node = el('div', {
+      class: `toast${isError ? ' error' : ''}${isSuccess ? ' success' : ''}`,
+      text: message,
+    });
     ui.toastRoot.append(node);
     requestAnimationFrame(() => node.classList.add('show'));
     setTimeout(() => {
       node.classList.remove('show');
       setTimeout(() => node.remove(), 220);
-    }, 2400);
+    }, duration);
   }
 
   function formatBytes(bytes) {
@@ -1181,6 +1184,12 @@
 
     ui.webErrorRetry.addEventListener('click', reloadCurrent);
     ui.webErrorLogin.addEventListener('click', () => openLoginManager());
+
+    desktop.downloads.onCompleted((entry) => {
+      if (!entry) return;
+      const name = entry.filename ? String(entry.filename) : '文件';
+      showToast(`下载成功：${name}`, false, true, 4500);
+    });
 
     ui.webview.addEventListener('did-start-loading', () => {
       ui.loadingBar.hidden = false;

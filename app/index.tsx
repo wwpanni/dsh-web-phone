@@ -6,6 +6,7 @@ import {
   Alert,
   BackHandler,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,7 +39,7 @@ import {
 import { useTheme } from '@/src/theme';
 import { checkForUpdate } from '@/src/updater';
 import { useImePadding } from '@/src/useImePadding';
-import { addBlobDownload, DOWNLOAD_HOOK } from '@/modules/dsh-downloads';
+import { addBlobDownload, DOWNLOAD_HOOK, listDownloads, type DownloadItem } from '@/modules/dsh-downloads';
 import { clearDshCookies } from '@/modules/dsh-session';
 import { NAV_BRIDGE_SCRIPT, REFRESH_PRELOAD_SCRIPT } from '@/src/dshNavBridge';
 import { loginBridgeScript, loginConfigJs } from '@/src/dshLoginBridge';
@@ -95,6 +96,7 @@ export default function HomeScreen() {
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const splashHiddenRef = useRef(false);
   const launchTokenRef = useRef(`launch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+  const downloadStatusesRef = useRef<Map<string, DownloadItem['status']> | null>(null);
   const [addresses, setAddresses] = useState<WebAddress[]>([]);
   const [current, setCurrent] = useState<WebAddress | null>(null);
   const [input, setInput] = useState('');
@@ -209,6 +211,44 @@ export default function HomeScreen() {
   }, [ready, themeReady, hideSplash]);
 
   useEffect(() => clearRevealTimer, [clearRevealTimer]);
+  useEffect(() => {
+    if (!ready || !current || Platform.OS !== 'android') return;
+
+    let active = true;
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const list = await listDownloads();
+        if (!active) return;
+        const previous = downloadStatusesRef.current;
+        const next = new Map<string, DownloadItem['status']>();
+        for (const item of list) next.set(item.key, item.status);
+        downloadStatusesRef.current = next;
+        if (!previous) return;
+        for (const item of list) {
+          if (item.status === 'successful' && previous.get(item.key) !== 'successful') {
+            ToastAndroid.show(`下载成功：${item.name}`, ToastAndroid.LONG);
+          }
+        }
+      } catch {
+        // Download polling must never interrupt the WebView.
+      } finally {
+        checking = false;
+      }
+    };
+
+    void check();
+    const timer = setInterval(() => {
+      void check();
+    }, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [ready, current]);
+
 
   useEffect(() => {
     if (!current) return;

@@ -1036,6 +1036,10 @@ body.is-maximized .window-button .icon-restore {
   background: rgba(190, 38, 38, 0.95);
 }
 
+.toast.success {
+  background: rgba(5, 150, 105, 0.95);
+}
+
 ::selection {
   background: var(--accent-soft);
 }

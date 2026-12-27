@@ -51,12 +51,14 @@ class Downloads {
    * @param {import('electron').Session} options.session
    * @param {string} options.file path to downloads.json
    * @param {(list: object[]) => void} [options.onChange]
+   * @param {(entry: object) => void} [options.onCompleted] called when a download finishes successfully
    * @param {(filename: string) => string} [options.resolveSavePath] auto-save path resolver
    */
-  constructor({ session, file, onChange, resolveSavePath }) {
+  constructor({ session, file, onChange, onCompleted, resolveSavePath }) {
     this.session = session;
     this.file = file;
     this.onChange = onChange || (() => undefined);
+    this.onCompleted = onCompleted || (() => undefined);
     this.resolveSavePath = resolveSavePath || null;
     this.items = [];
     this.lastNotify = 0;
@@ -174,6 +176,13 @@ class Downloads {
       entry.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted';
       entry.completedAt = Date.now();
       this.persist();
+      if (entry.state === 'completed') {
+        try {
+          this.onCompleted(publicEntry(entry));
+        } catch {
+          // A notification failure must never break the download record.
+        }
+      }
       this.emit(true);
     });
   }
