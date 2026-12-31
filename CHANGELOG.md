@@ -10,6 +10,11 @@
 - 更新内容 2
 -->
 
+## v1.4.4 (2027-01-01)
+
+- Android 端：修复授权麦克风后语音输入仍提示「语音识别失败：Could not start audio source」的问题（补充 `MODIFY_AUDIO_SETTINGS` 权限）。
+- Android versionCode 更新到 151。
+
 ## v1.4.3 (2026-12-31)
 
 - Android 端：修复 DSH 语音输入提示「麦克风权限未开启」的问题（补充麦克风权限声明，首次使用会弹出系统授权框）。
