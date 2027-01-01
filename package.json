@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-phone",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -16,7 +16,6 @@
     "expo-constants": "~18.0.14",
     "expo-file-system": "~19.0.24",
     "expo-intent-launcher": "~13.0.8",
-    "expo-notifications": "~0.32.17",
     "expo-router": "~6.0.24",
     "expo-secure-store": "~15.0.8",
     "expo-sharing": "~14.0.8",

@@ -19,7 +19,6 @@ const { Store } = require('./store');
 const { loginBridgeScript, loginConfigScript } = require('./login-bridge');
 const { checkForUpdate, downloadUpdate } = require('./update');
 const { Downloads, uniqueDownloadPath } = require('./downloads');
-const { RUN_NOTIFY_SCRIPT, parseRunNotifyMessage } = require('./run-notify');
 
 const APP_ID = 'com.dshremotephone.desktop';
 const REPO_URL = 'https://github.com/wwpanni/dsh-web-phone';
@@ -162,10 +161,8 @@ function createWindow() {
   mainWindow.webContents.on('will-attach-webview', (_event, webPreferences, params) => {
     // Never let the remote page supply its own preload or Node access.
     delete webPreferences.preload;
-    webPreferences.preload = path.join(__dirname, 'webview-preload.js');
     webPreferences.nodeIntegration = false;
     webPreferences.contextIsolation = true;
-    webPreferences.sandbox = true;
     if (params.src && !isHttpUrl(params.src) && params.src !== 'about:blank') {
       params.src = 'about:blank';
     }
@@ -320,54 +317,6 @@ function handleDownloadCompleted(entry) {
   }
 }
 
-const notifiedRuns = new Map();
-
-function handleRunNotifyMessage(text, sender) {
-  const payload = parseRunNotifyMessage(text);
-  if (!payload || !store) return;
-  const selected = store.getSelected();
-  if (!selected || !sender) return;
-  let pageOrigin;
-  let selectedOrigin;
-  try {
-    pageOrigin = new URL(sender.getURL()).origin;
-    selectedOrigin = new URL(selected.url).origin;
-  } catch {
-    return;
-  }
-  if (pageOrigin !== selectedOrigin) return;
-  const previous = notifiedRuns.get(payload.sessionId);
-  if (payload.turn > 0) {
-    if (previous === payload.turn) return;
-    notifiedRuns.set(payload.sessionId, payload.turn);
-    if (notifiedRuns.size > 200) {
-      const oldest = notifiedRuns.keys().next().value;
-      if (oldest !== undefined) notifiedRuns.delete(oldest);
-    }
-  }
-  showRunCompleteNotification(payload);
-}
-
-function showRunCompleteNotification(payload) {
-  try {
-    if (!Notification.isSupported()) return;
-    const notification = new Notification({
-      title: payload.failed ? 'DSH 运行失败' : 'DSH 运行完成',
-      body: payload.failed ? '会话运行出错，点击查看' : '会话已运行完成，点击查看',
-      silent: false,
-    });
-    notification.on('click', () => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    });
-    notification.show();
-  } catch {
-    // Native notifications are best-effort.
-  }
-}
-
 function setThemeMode(mode) {
   const { theme } = store.setTheme(mode);
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -413,19 +362,6 @@ function buildAppMenu(sender) {
 }
 
 function registerIpc() {
-  ipcMain.on('dsh:run-notify-script', (event) => {
-    const sender = event.sender;
-    const isGuest = sender === guestContents
-      || (typeof sender?.getType === 'function' && sender.getType() === 'webview');
-    if (!isGuest) return;
-    event.returnValue = RUN_NOTIFY_SCRIPT;
-  });
-
-  ipcMain.on('dsh:run-notify-message', (event, text) => {
-    if (event.sender !== guestContents) return;
-    handleRunNotifyMessage(text, event.sender);
-  });
-
   ipcMain.handle('app:info', () => ({
     name: 'DSH Web Phone',
     version: app.getVersion(),

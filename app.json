@@ -2,7 +2,7 @@
   "expo": {
     "name": "DSH",
     "slug": "dsh-web-phone",
-    "version": "1.4.5",
+    "version": "1.4.6",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.dshremotephone.app",
-      "versionCode": 152,
+      "versionCode": 153,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
@@ -40,14 +40,6 @@
             "backgroundColor": "#151517",
             "image": "./assets/icon.png"
           }
-        }
-      ],
-      [
-        "expo-notifications",
-        {
-          "icon": "./assets/notification-icon.png",
-          "color": "#5B5BF0",
-          "defaultChannel": "dsh-run-complete"
         }
       ],
       [
