@@ -537,7 +537,7 @@ function registerIpc() {
 }
 
 async function init() {
-  // The shell draws its own titlebar menu (应用 / 刷新); remove Electron's
+  // The shell draws its own titlebar menu (菜单 / 刷新); remove Electron's
   // default hidden application menu so its accelerators do not double-fire.
   Menu.setApplicationMenu(null);
   store = new Store({ dir: app.getPath('userData'), safeStorage });
