@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   BackHandler,
   Linking,
   Platform,
@@ -44,6 +45,8 @@ import { clearDshCookies } from '@/modules/dsh-session';
 import { NAV_BRIDGE_SCRIPT, REFRESH_PRELOAD_SCRIPT } from '@/src/dshNavBridge';
 import { loginBridgeScript, loginConfigJs } from '@/src/dshLoginBridge';
 import { DESKTOP_UA, DESKTOP_VIEWPORT_SCRIPT } from '@/src/desktopMode';
+import { RUN_NOTIFY_SCRIPT } from '@/src/runNotifyBridge';
+import { notifyRunComplete, prepareRunNotifications } from '@/src/runNotifications';
 import { AddAddressSheet } from '@/src/ui/AddAddressSheet';
 import { BottomBar } from '@/src/ui/BottomBar';
 import { ConnectSheet } from '@/src/ui/ConnectSheet';
@@ -132,6 +135,10 @@ export default function HomeScreen() {
       setReady(true);
     })();
   }, []);
+
+  useEffect(() => {
+    if (current) void prepareRunNotifications();
+  }, [current]);
 
   const changeDockHeight = useCallback((height: number) => {
     setDockHeight(height);
@@ -474,6 +481,9 @@ export default function HomeScreen() {
         data?: string;
         open?: boolean;
         canBack?: boolean;
+        sessionId?: string;
+        turn?: number;
+        failed?: boolean;
       };
       if (payload.type === 'DSH_DOWNLOAD_BLOB' && payload.data) {
         void addBlobDownload(
@@ -486,11 +496,15 @@ export default function HomeScreen() {
       } else if (payload.type === 'DSH_RESTORE_DONE') {
         clearRevealTimer();
         setLoading(false);
+      } else if (payload.type === 'DSH_RUN_COMPLETE') {
+        if (!(AppState.currentState === 'active' && sheet !== null)) {
+          void notifyRunComplete(payload.failed === true);
+        }
       }
     } catch {
       // Ignore non-JSON messages from the page.
     }
-  }, [clearRevealTimer]);
+  }, [clearRevealTimer, sheet]);
 
   if (!ready) {
     return (
@@ -591,7 +605,7 @@ export default function HomeScreen() {
           userAgent={desktopMode ? DESKTOP_UA : undefined}
           injectedJavaScriptBeforeContentLoaded={`${backgroundScript(colors.web)}window.__DSH_PHONE_LAUNCH_TOKEN=${JSON.stringify(launchTokenRef.current)};\n;${loginBridgeScript(loginSecret)}${
             desktopMode ? `\n;${DESKTOP_VIEWPORT_SCRIPT}` : ''
-          }\n;${REFRESH_PRELOAD_SCRIPT}`}
+          }\n;${REFRESH_PRELOAD_SCRIPT}\n;${RUN_NOTIFY_SCRIPT}`}
           style={[styles.webview, { backgroundColor: colors.web }]}
           javaScriptEnabled
           domStorageEnabled

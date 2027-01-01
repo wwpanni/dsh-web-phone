@@ -10,6 +10,15 @@
 - 更新内容 2
 -->
 
+## v1.4.5 (2027-01-01)
+
+- Android + Windows 端：新增「运行完成通知」：DSH 会话运行结束后弹系统通知，成功与失败使用不同标题。
+- 正在查看该会话页面时不提醒（复用 DSH 的已读机制）；切到别的会话、窗口最小化或 App 退后台时提醒；子代理会话不提醒。
+- 仅客户端本机检测与本地通知，不修改 DSH 服务端；Android 首次使用会请求通知权限，Windows 直接使用系统通知。
+- 说明：Android 锁屏、长时间后台或系统回收进程后可能收不到通知。
+- Android versionCode 更新到 152。
+- 构建使用新的 `expo-notifications` 依赖（本地通知与通知渠道）。
+
 ## v1.4.4 (2027-01-01)
 
 - Android 端：修复授权麦克风后语音输入仍提示「语音识别失败：Could not start audio source」的问题（补充 `MODIFY_AUDIO_SETTINGS` 权限）。
