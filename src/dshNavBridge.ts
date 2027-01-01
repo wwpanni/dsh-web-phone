@@ -24,6 +24,8 @@
  * Touch gesture (velocity based, home page only):
  *  - rightward swipe anywhere on the session home page opens the session
  *    drawer (simulates clicking the sidebar opener);
+ *  - leftward swipe anywhere on the session home page opens the session's
+ *    right sidebar (simulates clicking the right sidebar expand control);
  *
  * Refresh support:
  *  - window.__dshPhoneRefresh() stores a snapshot of the visible DSH page
@@ -225,6 +227,18 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
     return false;
   }
 
+  function clickRightbarOpenButton() {
+    var nodes = document.querySelectorAll('[data-sidebar-right-expand]');
+    for (var i = 0; i < nodes.length; i++) {
+      var button = nodes[i];
+      if (!button || !isVisible(button) || button.disabled) continue;
+      if (typeof button.click !== 'function') continue;
+      button.click();
+      return true;
+    }
+    return false;
+  }
+
   function closeDrawer() {
     var drawer = document.querySelector(DRAWER_SELECTOR);
     if (!drawer) return false;
@@ -372,7 +386,12 @@ export const NAV_BRIDGE_SCRIPT = `(function () {
       if (clickDrawerOpenButton()) blurSoon();
       return;
     }
-    // Leftward swipes do nothing; the drawer closes via toggle/mask only.
+    // Leftward swipe opens the session's right sidebar on the home page.
+    if (dx < 0) {
+      if (!isHomePage()) return;
+      if (clickRightbarOpenButton()) blurSoon();
+      return;
+    }
   }
 
   function onTouchCancel() {
