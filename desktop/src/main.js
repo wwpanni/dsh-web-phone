@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const {
   app,
   BrowserWindow,
@@ -19,6 +20,7 @@ const { Store } = require('./store');
 const { loginBridgeScript, loginConfigScript } = require('./login-bridge');
 const { checkForUpdate, downloadUpdate } = require('./update');
 const { Downloads, uniqueDownloadPath } = require('./downloads');
+const { NSIS_UPDATE_ARGS, portableTarget, portableUpdateScript } = require('./update-install');
 
 const APP_ID = 'com.dshremotephone.desktop';
 const REPO_URL = 'https://github.com/wwpanni/dsh-web-phone';
@@ -317,6 +319,49 @@ function handleDownloadCompleted(entry) {
   }
 }
 
+function launchDetached(command, args, env) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(command, args, {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env,
+      });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+async function installPortableUpdate(downloadedPath) {
+  const portable = portableTarget();
+  if (!portable) throw new Error('没有找到便携版程序路径');
+  if (!fs.existsSync(portable)) throw new Error('便携版程序文件不存在');
+  const probe = path.join(path.dirname(portable), `.dsh-update-${process.pid}.tmp`);
+  try {
+    await fs.promises.writeFile(probe, '');
+    await fs.promises.rm(probe, { force: true });
+  } catch {
+    throw new Error('便携版所在目录不可写，请移到可写目录或改用安装版');
+  }
+  const scriptPath = path.join(path.dirname(downloadedPath), 'apply-portable-update.cmd');
+  await fs.promises.writeFile(scriptPath, portableUpdateScript(), 'ascii');
+  await launchDetached('cmd.exe', ['/d', '/c', scriptPath], {
+    ...process.env,
+    DSH_UPDATE_SRC: downloadedPath,
+    DSH_UPDATE_DST: portable,
+    DSH_UPDATE_PID: String(process.pid),
+  });
+}
+
 function setThemeMode(mode) {
   const { theme } = store.setTheme(mode);
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -456,7 +501,10 @@ function registerIpc() {
   });
 
   ipcMain.handle('update:check', async () => {
-    const info = await checkForUpdate({ currentVersion: app.getVersion() });
+    const info = await checkForUpdate({
+      currentVersion: app.getVersion(),
+      portable: Boolean(portableTarget()),
+    });
     cachedUpdate = info;
     if (!info) downloadedUpdatePath = null;
     return info;
@@ -500,13 +548,17 @@ function registerIpc() {
 
   ipcMain.handle('update:install', async () => {
     const target = downloadedUpdatePath;
-    if (!target || !fs.existsSync(target)) throw new Error('安装包不存在，请重新下载');
-    const error = await shell.openPath(target);
-    if (error) throw new Error(error);
+    if (!target || !fs.existsSync(target)) throw new Error('更新包不存在，请重新下载');
+    if (process.platform !== 'win32') throw new Error('当前系统不支持应用内更新');
+    if (portableTarget()) {
+      await installPortableUpdate(target);
+    } else {
+      await launchDetached(target, NSIS_UPDATE_ARGS);
+    }
     quitting = true;
     setTimeout(() => {
       app.quit();
-    }, 1200);
+    }, 300);
     return true;
   });
 

@@ -437,6 +437,25 @@ body.is-maximized .window-button .icon-restore {
   background: var(--web);
 }
 
+.web-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--web);
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.web-loading p {
+  margin: 0;
+}
+
 .loading-bar {
   position: absolute;
   top: 0;

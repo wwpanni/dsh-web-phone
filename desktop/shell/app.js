@@ -22,6 +22,7 @@
     setupSubmit: byId('setup-submit'),
     browserView: byId('browser-view'),
     loadingBar: byId('loading-bar'),
+    webLoading: byId('web-loading'),
     webview: byId('dsh-web'),
     webError: byId('web-error'),
     webErrorText: byId('web-error-text'),
@@ -232,6 +233,7 @@
       mountedAddressId = current.id;
       mountedUrl = current.url;
       hideWebError();
+      ui.webLoading.hidden = false;
       if (previousUrl === current.url) {
         ui.webview.reload();
       } else {
@@ -742,6 +744,17 @@
       render();
     });
 
+    async function installNow() {
+      try {
+        await desktop.update.install();
+      } catch (err) {
+        stage = 'error';
+        error = formatError(err);
+        errorKind = 'install';
+        render();
+      }
+    }
+
     function progressBar(percent) {
       const value = Math.max(0, Math.min(1, Number(percent) || 0));
       return el(
@@ -827,11 +840,13 @@
       }
       if (stage === 'downloaded' && info) {
         body.append(
-          el('div', { class: 'update-version', text: '下载完成' }),
+          el('div', { class: 'update-version', text: '更新已下载' }),
           el(
             'p',
             { class: 'update-info' },
-            `v${info.version || info.tag} 安装包已下载。是否立即安装？安装程序启动后，本应用会自动退出。`,
+            `v${info.version || info.tag} 更新已下载。点击后会自动完成更新并重新打开应用（${
+              info.target === 'portable' ? '便携版将原位替换自身程序' : '安装版将静默更新，无需重新安装'
+            }）。`,
           ),
           el(
             'div',
@@ -841,18 +856,9 @@
               {
                 class: 'btn btn-primary',
                 type: 'button',
-                onclick: async () => {
-                  try {
-                    await desktop.update.install();
-                  } catch (err) {
-                    stage = 'error';
-                    error = formatError(err);
-                    errorKind = 'download';
-                    render();
-                  }
-                },
+                onclick: () => void installNow(),
               },
-              '立即安装',
+              '立即更新并重启',
             ),
             el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => closeModal() }, '稍后'),
           ),
@@ -873,10 +879,11 @@
                 type: 'button',
                 onclick: () => {
                   if (errorKind === 'download') void startDownload(source);
+                  else if (errorKind === 'install') void installNow();
                   else void checkNow();
                 },
               },
-              errorKind === 'download' ? '重试下载' : '重新检查',
+              errorKind === 'download' ? '重试下载' : errorKind === 'install' ? '重试更新' : '重新检查',
             ),
             info
               ? el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => void desktop.openExternal(info.pageUrl) }, '查看发布页')
@@ -1193,15 +1200,18 @@
 
     ui.webview.addEventListener('did-start-loading', () => {
       ui.loadingBar.hidden = false;
+      ui.webLoading.hidden = false;
       hideWebError();
     });
     ui.webview.addEventListener('did-stop-loading', () => {
       ui.loadingBar.hidden = true;
+      ui.webLoading.hidden = true;
     });
     ui.webview.addEventListener('did-fail-load', (event) => {
       if (event.isMainFrame === false) return;
       if (event.errorCode === -3) return;
       ui.loadingBar.hidden = true;
+      ui.webLoading.hidden = true;
       showWebError(describeLoadError(event));
     });
 

@@ -38,6 +38,16 @@ function release(overrides = {}) {
         browser_download_url: 'https://github.com/wwpanni/dsh-web-phone/releases/download/v1.5.0/dsh-web-phone-latest-setup.exe.sha256',
         size: 100,
       },
+      {
+        name: 'dsh-web-phone-latest-portable.exe',
+        browser_download_url: 'https://github.com/wwpanni/dsh-web-phone/releases/download/v1.5.0/dsh-web-phone-latest-portable.exe',
+        size: 5555,
+      },
+      {
+        name: 'dsh-web-phone-latest-portable.exe.sha256',
+        browser_download_url: 'https://github.com/wwpanni/dsh-web-phone/releases/download/v1.5.0/dsh-web-phone-latest-portable.exe.sha256',
+        size: 100,
+      },
     ],
     ...overrides,
   };
@@ -82,11 +92,25 @@ test('checkForUpdate picks the Windows installer and checksum', async () => {
   assert.equal(result.version, '1.5.0');
   assert.equal(result.exe.name, 'dsh-web-phone-latest-setup.exe');
   assert.equal(result.exe.size, 4567);
+  assert.equal(result.target, 'setup');
   assert.equal(result.checksum.name, 'dsh-web-phone-latest-setup.exe.sha256');
   assert.equal(result.mirrorUrls.length, CN_MIRROR_PREFIXES.length);
   assert.match(result.mirrorUrls[0], /^https:\/\/git\.6666519\.xyz\/https:\/\//);
   assert.equal(result.notes.includes('Full Changelog'), false);
   assert.equal(result.notes.includes('• 新增 Windows 桌面端'), true);
+});
+
+test('checkForUpdate picks the portable exe for portable builds', async () => {
+  const result = await checkForUpdate({
+    currentVersion: '1.4.0',
+    portable: true,
+    fetchImpl: async () => ({ ok: true, json: async () => release() }),
+  });
+  assert.equal(result.target, 'portable');
+  assert.equal(result.exe.name, 'dsh-web-phone-latest-portable.exe');
+  assert.equal(result.exe.size, 5555);
+  assert.equal(result.checksum.name, 'dsh-web-phone-latest-portable.exe.sha256');
+  assert.match(result.mirrorUrls[0], /dsh-web-phone-latest-portable\.exe$/);
 });
 
 test('checkForUpdate reports missing Windows installer clearly', async () => {

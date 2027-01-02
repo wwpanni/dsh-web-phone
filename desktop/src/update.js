@@ -66,25 +66,41 @@ function formatReleaseNotes(raw) {
   return text || '暂无更新说明。';
 }
 
-function pickExeAsset(assets) {
+function pickExeAsset(assets, portable = false) {
   const list = Array.isArray(assets) ? assets : [];
+  if (portable) {
+    return (
+      list.find((asset) => /^dsh-web-phone-latest-portable\.exe$/i.test(asset.name || '')) ||
+      list.find((asset) => /portable\.exe$/i.test(asset.name || '')) ||
+      null
+    );
+  }
   return (
     list.find((asset) => /^dsh-web-phone-latest-setup\.exe$/i.test(asset.name || '')) ||
-    list.find((asset) => /\.exe$/i.test(asset.name || '') && !/\.blockmap$/i.test(asset.name || '')) ||
+    list.find(
+      (asset) =>
+        /\.exe$/i.test(asset.name || '') &&
+        !/\.blockmap$/i.test(asset.name || '') &&
+        !/portable\.exe$/i.test(asset.name || ''),
+    ) ||
     null
   );
 }
 
 /**
  * Query the latest GitHub release for a Windows installer.
+ * @param {object} options
+ * @param {string} options.currentVersion
+ * @param {boolean} [options.portable] whether this process is the portable build
+ * @param {typeof fetch} [options.fetchImpl]
  * @returns {Promise<null | {
- *   tag: string, version: string, notes: string, pageUrl: string,
+ *   tag: string, version: string, target: 'setup' | 'portable', notes: string, pageUrl: string,
  *   exe: { name: string, url: string, size: number },
  *   checksum: { name: string, url: string } | null,
  *   mirrorUrls: string[]
  * }>}
  */
-async function checkForUpdate({ currentVersion, fetchImpl = fetch }) {
+async function checkForUpdate({ currentVersion, portable = false, fetchImpl = fetch }) {
   const response = await fetchImpl(RELEASE_API, {
     headers: REQUEST_HEADERS,
     signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
@@ -96,12 +112,14 @@ async function checkForUpdate({ currentVersion, fetchImpl = fetch }) {
   if (!release || !release.tag_name) throw new Error('检查更新失败：Release 数据无效');
   if (!isNewer(release.tag_name, currentVersion)) return null;
 
-  const exe = pickExeAsset(release.assets);
+  const exe = pickExeAsset(release.assets, portable);
   if (!exe || !exe.browser_download_url) {
-    throw new Error('最新 Release 中没有找到 Windows 安装包');
+    throw new Error(portable ? '最新 Release 中没有找到 Windows 便携版' : '最新 Release 中没有找到 Windows 安装包');
   }
   const checksumAsset = (release.assets || []).find(
-    (asset) => asset.name === `${exe.name}.sha256` || asset.name === 'dsh-web-phone-latest-setup.exe.sha256',
+    (asset) =>
+      asset.name === `${exe.name}.sha256` ||
+      asset.name === (portable ? 'dsh-web-phone-latest-portable.exe.sha256' : 'dsh-web-phone-latest-setup.exe.sha256'),
   );
   const checksum =
     checksumAsset && checksumAsset.browser_download_url
@@ -111,6 +129,7 @@ async function checkForUpdate({ currentVersion, fetchImpl = fetch }) {
   return {
     tag: release.tag_name,
     version: String(release.tag_name).replace(/^v/i, ''),
+    target: portable ? 'portable' : 'setup',
     notes: formatReleaseNotes(release.body),
     pageUrl: release.html_url || `https://github.com/${REPO}/releases/latest`,
     exe: {

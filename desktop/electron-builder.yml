@@ -30,3 +30,4 @@ nsis:
   deleteAppDataOnUninstall: false
 portable:
   artifactName: dsh-web-phone-${version}-portable.${ext}
+  useZip: true
